@@ -3,8 +3,8 @@
   const THREE = window.THREE;
   const Guest = window.Guest;
   const {
-    CHARACTER_DEFAULTS, CHARACTER_COLORS, normalizeCharacterParameters,
-    randomCharacterParameters, characterDocument, readCharacterParameters,
+    CHARACTER_COLORS, normalizeCharacterParameters,
+    randomCharacterParameters, readCharacterParameters,
     createCharacter, clay,
   } = Guest;
   const $ = selector => document.querySelector(selector);
@@ -40,6 +40,9 @@
     let pendingRebuild = false;
     let contextLost = false;
     let noticeTimeout;
+    const worldWindow = window.opener;
+    const messageOrigin = location.protocol === "file:" ? "*" : location.origin;
+    let connectedToWorld = false;
 
     const container = $("#canvas-container");
     const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -113,15 +116,37 @@
 
     function updateWorldLink() {
       const target = new URL("../index.html", location.href);
-      target.hash = new URLSearchParams({ character: JSON.stringify(characterDocument(parameters)) }).toString();
+      target.hash = new URLSearchParams({ character: JSON.stringify(parameters) }).toString();
       $("#world-link").href = target.href;
     }
 
     function setParameters(value) {
       parameters = normalizeCharacterParameters(value);
       pendingRebuild = true;
+      Guest.setCurrentCharacter(parameters);
       updateWorldLink();
+      if (worldWindow && !worldWindow.closed) {
+        try {
+          worldWindow.postMessage({ type: "guest:character-change", parameters }, messageOrigin);
+        } catch { /* The current appearance is also carried by the return link. */ }
+      }
     }
+
+    Guest.onCharacterChange(value => {
+      if (JSON.stringify(value) === JSON.stringify(parameters)) return;
+      parameters = value;
+      pendingRebuild = true;
+      updateWorldLink();
+      renderPanel();
+    });
+    window.addEventListener("message", event => {
+      const originMatches = event.origin === location.origin || (location.protocol === "file:" && event.origin === "null");
+      if (!worldWindow || event.source !== worldWindow || !originMatches) return;
+      if (event.data?.type !== "guest:character-current") return;
+      connectedToWorld = true;
+      setParameters(event.data.parameters);
+      renderPanel();
+    });
 
     function formatValue(key, value) {
       return `${Math.round(value * 100)}%`;
@@ -259,38 +284,20 @@
       });
     });
 
-    $("#save-button").addEventListener("click", () => {
-      const blob = new Blob([JSON.stringify(characterDocument(parameters), null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "guest-character.json";
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      notice("角色参数已保存到文件，可以随时载入继续修改。");
-    });
-
-    $("#import-button").addEventListener("click", () => $("#import-file").click());
-    $("#import-file").addEventListener("change", async event => {
-      const file = event.target.files[0];
-      if (!file) return;
-      try {
-        if (file.size > 128 * 1024) throw new Error("请选择角色参数 JSON 文件。");
-        const document = JSON.parse(await file.text());
-        if (!document || typeof document !== "object" || Array.isArray(document)) throw new Error("文件里没有可用的角色参数。");
-        if (document.schema && (document.schema !== "guest.character" || document.version !== 1)) throw new Error("这个角色文件格式暂不支持。");
-        const source = document.appearance || document;
-        if (!Object.keys(CHARACTER_DEFAULTS).some(key => Object.hasOwn(source, key))) throw new Error("文件里没有可用的角色参数。");
-        setParameters(document);
-        renderPanel();
-        notice("角色已载入，可以继续捏人了。");
-      } catch (error) {
-        notice(error instanceof SyntaxError ? "这个文件不是有效的 JSON，请选择保存的角色文件。" : error.message);
-      } finally {
-        event.target.value = "";
+    function returnToWorld(event) {
+      event?.preventDefault();
+      setParameters(parameters);
+      if (connectedToWorld && worldWindow && !worldWindow.closed) {
+        worldWindow.focus();
+        window.close();
+      } else {
+        location.assign($("#world-link").href);
       }
+    }
+    $("#return-button").addEventListener("click", returnToWorld);
+    $("#world-link").addEventListener("click", event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      returnToWorld(event);
     });
 
     function setZoom(value) { zoom = THREE.MathUtils.clamp(value, 0.65, 1.7); }
@@ -358,6 +365,9 @@
 
     renderPanel();
     updateWorldLink();
+    if (worldWindow && !worldWindow.closed) {
+      try { worldWindow.postMessage({ type: "guest:character-ready" }, messageOrigin); } catch { /* Standalone editor. */ }
+    }
     let last = performance.now();
     let elapsed = 0;
     function frame(now) {

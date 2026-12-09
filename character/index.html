@@ -9,7 +9,7 @@
   <body>
     <header class="topbar">
       <div class="title-group"><a class="brand" href="../index.html" aria-label="返回 Guest 草地">Guest<span>.</span></a><span class="divider"></span><h1>角色工作台</h1></div>
-      <div class="header-actions"><button id="import-button" class="quiet-button" type="button">载入参数</button><input id="import-file" type="file" accept=".json,application/json" hidden /><a id="world-link" class="world-link" href="../index.html">在草地预览</a></div>
+      <div class="header-actions"><a id="world-link" class="world-link" href="../index.html">返回主世界</a></div>
     </header>
 
     <main class="workspace">
@@ -31,14 +31,14 @@
           <button id="tab-clothes" type="button" role="tab" data-category="clothes" aria-controls="options" aria-selected="false" tabindex="-1"><span class="tab-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m8 4-5 4 3 4 2-1v10h8V11l2 1 3-4-5-4q-4 4-8 0Z"/></svg></span>穿搭</button>
         </nav>
         <section id="options" class="options" role="tabpanel" aria-labelledby="tab-body"></section>
-        <p class="editor-note">所有调整都会实时呈现在人物上。</p>
+        <p class="editor-note">正在编辑主世界当前角色，修改自动生效。</p>
       </aside>
     </main>
 
     <footer class="actions">
       <button id="random-button" class="random-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/></svg><span>随机生成</span></button>
       <div class="animation-control" role="group" aria-label="动作预览"><span>动作预览</span><button type="button" data-motion="idle" aria-pressed="true">站立</button><button type="button" data-motion="walk" aria-pressed="false">行走</button><button type="button" data-motion="run" aria-pressed="false">奔跑</button></div>
-      <button id="save-button" class="save-button" type="button">保存角色</button>
+      <button id="return-button" class="return-button" type="button">回到主世界</button>
     </footer>
     <p id="notice" class="notice" role="status" hidden></p>
     <noscript><p class="viewer-error">请开启 JavaScript 后使用角色工作台。</p></noscript>

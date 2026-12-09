@@ -6,16 +6,16 @@ WASD / 方向键移动，按住 Shift 奔跑。触屏布局使用左侧摇杆和
 
 ## 角色工作台
 
-双击 `character/index.html` 打开独立捏人页面；发布后对应 `/character/` 路径。
+主世界右上角的「角色造型」打开 `/character/`，编辑的就是当前主世界里的那个角色。也可直接双击 `character/index.html` 进入。
 
 - 拖动旋转人物，滚轮或双指缩放；可切换全身、面部取景和正面视角。
 - 调整体态、脸型、肤色、头发、五官和服装，预览站立、行走、奔跑。
-- 「保存角色」下载 `guest-character.json`；「载入参数」继续编辑之前保存的角色。
-- 「在草地预览」把当前参数通过网址片段交给草地页，在世界中生成相同人物。
+- 调整会直接同步到主世界当前角色；「回到主世界」回到原来的世界与人物位置。
+- 外观由浏览器记住，再次进入时继续使用当前造型。页面不提供角色文件导入、导出。
 
-两页共用 `src/character-parameters.js`（参数约束与序列化）和 `src/character.js`（模型与动画）。模型接口是 `Guest.createCharacter(scene, parameters)`，实例可通过 `setParameters(parameters)` 更新；根节点脚底为本地 Y=0。
+两页共用 `src/character-parameters.js`（当前角色状态）和 `src/character.js`（模型与动画）。模型接口是 `Guest.createCharacter(scene, parameters)`，实例通过 `setParameters(parameters)` 更新外观，保留原来的根节点、世界位置与移动状态；根节点脚底为本地 Y=0。
 
-角色文件格式为 `{ "schema": "guest.character", "version": 1, "appearance": { ... } }`。参数经过白名单和范围约束，只描述外观。保存、载入和页面间传递均在前端完成，不使用数据库或账户。
+`Guest.getCurrentCharacter()` 获取当前外观，`Guest.setCurrentCharacter(parameters)` 修改它，`Guest.onCharacterChange(listener)` 监听变化。外观设置使用浏览器本地存储，同域页面通过消息同步。从主世界打开的编辑页也会直接通知原来的世界，支持本地双击的用法；独立打开编辑页后点击返回时，页面地址会携带当前外观。全程不需要文件读取、后端或数据库。
 
 ## 文件
 

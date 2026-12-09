@@ -17,6 +17,38 @@ function start() {
   const graphics = createRenderer(document.querySelector("#world"));
   const world = createWorld(graphics.scene);
   const character = createCharacter(graphics.scene, Guest.readCharacterParameters());
+  let pendingAppearance = null;
+  let editorWindow = null;
+  const editorLink = document.querySelector("#character-link");
+  const messageOrigin = location.protocol === "file:" ? "*" : location.origin;
+
+  function updateEditorLink(parameters) {
+    const url = new URL("./character/index.html", location.href);
+    url.hash = new URLSearchParams({ character: JSON.stringify(parameters) }).toString();
+    editorLink.href = url.href;
+  }
+  updateEditorLink(Guest.getCurrentCharacter());
+  Guest.onCharacterChange(parameters => {
+    pendingAppearance = parameters;
+    updateEditorLink(parameters);
+  });
+
+  // Keep this world and its existing resident alive while editing their look.
+  editorLink.addEventListener("click", event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    editorWindow = window.open(editorLink.href, "guest-character-editor");
+    if (!editorWindow) location.assign(editorLink.href);
+  });
+  window.addEventListener("message", event => {
+    const originMatches = event.origin === location.origin || (location.protocol === "file:" && event.origin === "null");
+    if (!editorWindow || event.source !== editorWindow || !originMatches) return;
+    if (event.data?.type === "guest:character-ready") {
+      editorWindow.postMessage({ type: "guest:character-current", parameters: Guest.getCurrentCharacter() }, messageOrigin);
+    } else if (event.data?.type === "guest:character-change") {
+      Guest.setCurrentCharacter(event.data.parameters);
+    }
+  });
   const input = createInput();
   const state = createMotion();
   const view = createFollowCamera();
@@ -56,6 +88,10 @@ function start() {
     last = now;
     elapsed += dt;
 
+    if (pendingAppearance) {
+      character.setParameters(pendingAppearance);
+      pendingAppearance = null;
+    }
     stepMotion(state, input.sample(), world.obstacles, dt);
     character.root.position.set(state.x, WORLD.groundY, state.z);
     character.root.rotation.y = state.yaw;

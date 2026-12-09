@@ -28,6 +28,24 @@ body {
   height: 100%;
 }
 
+#character-link {
+  position: fixed;
+  top: max(20px, env(safe-area-inset-top));
+  right: max(24px, env(safe-area-inset-right));
+  padding: 10px 16px;
+  border: 1px solid #ffffffa0;
+  border-radius: 12px;
+  background: #fbfcf3c0;
+  color: inherit;
+  font-size: 14px;
+  text-decoration: none;
+}
+
+#character-link:focus-visible {
+  outline: 3px solid #9a704f;
+  outline-offset: 3px;
+}
+
 [hidden] {
   display: none !important;
 }

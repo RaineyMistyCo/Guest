@@ -86,21 +86,77 @@
     });
   }
 
-  function characterDocument(parameters) {
-    return { schema: "guest.character", version: 1, appearance: normalizeCharacterParameters(parameters) };
+  // Both pages edit one current character. Storage remembers browser settings;
+  // the channel updates already-open pages on the same website.
+  const storageKey = "guest.current-character.v1";
+  const listeners = new Set();
+  let current = normalizeCharacterParameters({});
+  let channel = null;
+  try {
+    const saved = localStorage.getItem(storageKey);
+    if (saved) current = normalizeCharacterParameters(JSON.parse(saved));
+  } catch { /* Local file and private browsing storage can be unavailable. */ }
+  try {
+    channel = new BroadcastChannel(storageKey);
+    channel.addEventListener("message", event => {
+      if (event.data?.type === "character-change") commit(event.data.parameters, false);
+    });
+  } catch { /* Direct page navigation and the world/editor link still work. */ }
+
+  function rememberInAddress(parameters) {
+    if (location.protocol !== "file:") return;
+    try {
+      const url = new URL(location.href);
+      const hash = new URLSearchParams(url.hash.slice(1));
+      hash.set("character", JSON.stringify(parameters));
+      url.hash = hash.toString();
+      history.replaceState(null, "", url.href);
+    } catch { /* The navigation links also carry the current appearance. */ }
+  }
+
+  function commit(value, broadcast) {
+    const next = normalizeCharacterParameters(value);
+    const changed = JSON.stringify(next) !== JSON.stringify(current);
+    current = next;
+    try { localStorage.setItem(storageKey, JSON.stringify(current)); } catch { /* Optional browser persistence. */ }
+    rememberInAddress(current);
+    if (changed) {
+      listeners.forEach(listener => listener({ ...current }));
+      if (broadcast && channel) channel.postMessage({ type: "character-change", parameters: current });
+    }
+    return { ...current };
   }
 
   function readCharacterParameters() {
     try {
       const encoded = new URLSearchParams(location.hash.slice(1)).get("character");
-      return normalizeCharacterParameters(encoded ? JSON.parse(encoded) : {});
-    } catch {
-      return { ...CHARACTER_DEFAULTS };
-    }
+      if (encoded) commit(JSON.parse(encoded), true);
+    } catch { /* Keep the current character if the address has invalid data. */ }
+    return { ...current };
   }
+
+  function getCurrentCharacter() {
+    return { ...current };
+  }
+
+  function setCurrentCharacter(value) {
+    return commit(value, true);
+  }
+
+  function onCharacterChange(listener) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  }
+
+  window.addEventListener("storage", event => {
+    if (event.key !== storageKey || !event.newValue) return;
+    try { commit(JSON.parse(event.newValue), false); } catch { /* Ignore invalid settings. */ }
+  });
+  window.addEventListener("hashchange", readCharacterParameters);
 
   Object.assign(Guest, {
     CHARACTER_DEFAULTS, CHARACTER_OPTIONS, CHARACTER_RANGES, CHARACTER_COLORS,
-    normalizeCharacterParameters, randomCharacterParameters, characterDocument, readCharacterParameters,
+    normalizeCharacterParameters, randomCharacterParameters, readCharacterParameters,
+    getCurrentCharacter, setCurrentCharacter, onCharacterChange,
   });
 })();
