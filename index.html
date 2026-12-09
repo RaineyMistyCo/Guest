@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Guest</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <main id="world" aria-label="三维草地。WASD 或方向键移动，按住 Shift 奔跑。"></main>
+    <p id="message" role="status" hidden></p>
+    <div id="joystick" aria-label="移动摇杆" role="group" hidden>
+      <div id="joystick-knob"></div>
+    </div>
+    <button id="run-button" aria-label="按住奔跑" hidden>奔跑</button>
+    <noscript>请开启 JavaScript 后进入草地。</noscript>
+
+    <script>
+      window.addEventListener("error", (event) => {
+        if (event.target?.tagName === "SCRIPT") {
+          const message = document.getElementById("message");
+          message.textContent = "游戏文件加载失败，请保持 index.html、src 和 vendor 文件夹在同一目录。";
+          message.hidden = false;
+        }
+      }, true);
+    </script>
+    <script defer src="./vendor/three.min.js"></script>
+    <script defer src="./src/config.js"></script>
+    <script defer src="./src/art.js"></script>
+    <script defer src="./src/world.js"></script>
+    <script defer src="./src/character.js"></script>
+    <script defer src="./src/movement.js"></script>
+    <script defer src="./src/input.js"></script>
+    <script defer src="./src/camera.js"></script>
+    <script defer src="./src/renderer.js"></script>
+    <script defer src="./src/main.js"></script>
+  </body>
+</html>
