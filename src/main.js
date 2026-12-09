@@ -16,7 +16,7 @@ try {
 function start() {
   const graphics = createRenderer(document.querySelector("#world"));
   const world = createWorld(graphics.scene);
-  const character = createCharacter(graphics.scene);
+  const character = createCharacter(graphics.scene, Guest.readCharacterParameters());
   const input = createInput();
   const state = createMotion();
   const view = createFollowCamera();

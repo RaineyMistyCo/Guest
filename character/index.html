@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>角色工作台 · Guest</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="title-group"><a class="brand" href="../index.html" aria-label="返回 Guest 草地">Guest<span>.</span></a><span class="divider"></span><h1>角色工作台</h1></div>
+      <div class="header-actions"><button id="import-button" class="quiet-button" type="button">载入参数</button><input id="import-file" type="file" accept=".json,application/json" hidden /><a id="world-link" class="world-link" href="../index.html">在草地预览</a></div>
+    </header>
+
+    <main class="workspace">
+      <section id="viewer" class="viewer" aria-label="实时三维人物预览">
+        <div id="canvas-container"></div>
+        <div class="viewer-topline"><span class="preview-label">人物预览</span><div class="framing" role="group" aria-label="取景范围"><button type="button" data-frame="body" aria-pressed="true">全身</button><button type="button" data-frame="face" aria-pressed="false">面部</button></div></div>
+        <div class="view-help"><span class="drag-icon" aria-hidden="true">↔</span><span>拖动旋转人物<small>滚轮或双指缩放</small></span></div>
+        <div class="view-controls" role="group" aria-label="预览视角"><button id="zoom-out" type="button" aria-label="缩小人物">−</button><button id="front-view" type="button">正面</button><button id="zoom-in" type="button" aria-label="放大人物">+</button></div>
+        <p id="viewer-error" class="viewer-error" role="alert" hidden></p>
+      </section>
+
+      <aside class="editor" aria-label="角色外观调节">
+        <nav id="categories" class="categories" role="tablist" aria-label="外观分类">
+          <button id="tab-body" type="button" role="tab" data-category="body" aria-controls="options" aria-selected="true"><span class="tab-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="3"/><path d="M7 21v-5H5l1-5h12l1 5h-2v5M9 21v-5m6 5v-5"/></svg></span>体态</button>
+          <button id="tab-face" type="button" role="tab" data-category="face" aria-controls="options" aria-selected="false" tabindex="-1"><span class="tab-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 10c0-9 14-9 14 0v4c0 8-14 8-14 0Z"/><path d="M9 11h.01M15 11h.01m-5 5q2 2 4 0"/></svg></span>脸型</button>
+          <button id="tab-skin" type="button" role="tab" data-category="skin" aria-controls="options" aria-selected="false" tabindex="-1"><span class="tab-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3S5 10 5 15a7 7 0 0 0 14 0c0-5-7-12-7-12Z"/><path d="M8 15q0 4 4 4"/></svg></span>肤色</button>
+          <button id="tab-hair" type="button" role="tab" data-category="hair" aria-controls="options" aria-selected="false" tabindex="-1"><span class="tab-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19v-8a8 8 0 0 1 16 0v8M4 12q4-1 5-6 2 6 11 6M7 20v-7m10 7v-7"/></svg></span>头发</button>
+          <button id="tab-features" type="button" role="tab" data-category="features" aria-controls="options" aria-selected="false" tabindex="-1"><span class="tab-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7q4-3 8 0M13 7q4-3 8 0M6 10v2m12-2v2m-6-1v4M7 18q5 5 10 0"/></svg></span>五官</button>
+          <button id="tab-clothes" type="button" role="tab" data-category="clothes" aria-controls="options" aria-selected="false" tabindex="-1"><span class="tab-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m8 4-5 4 3 4 2-1v10h8V11l2 1 3-4-5-4q-4 4-8 0Z"/></svg></span>穿搭</button>
+        </nav>
+        <section id="options" class="options" role="tabpanel" aria-labelledby="tab-body"></section>
+        <p class="editor-note">所有调整都会实时呈现在人物上。</p>
+      </aside>
+    </main>
+
+    <footer class="actions">
+      <button id="random-button" class="random-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/></svg><span>随机生成</span></button>
+      <div class="animation-control" role="group" aria-label="动作预览"><span>动作预览</span><button type="button" data-motion="idle" aria-pressed="true">站立</button><button type="button" data-motion="walk" aria-pressed="false">行走</button><button type="button" data-motion="run" aria-pressed="false">奔跑</button></div>
+      <button id="save-button" class="save-button" type="button">保存角色</button>
+    </footer>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <noscript><p class="viewer-error">请开启 JavaScript 后使用角色工作台。</p></noscript>
+
+    <script>
+      window.addEventListener("error", event => {
+        if (event.target?.tagName === "SCRIPT") {
+          const error = document.getElementById("viewer-error");
+          error.textContent = "角色文件加载失败，请保留 character、src 和 vendor 的相对位置。";
+          error.hidden = false;
+        }
+      }, true);
+    </script>
+    <script defer src="../vendor/three.min.js"></script>
+    <script defer src="../src/config.js"></script>
+    <script defer src="../src/character-parameters.js"></script>
+    <script defer src="../src/art.js"></script>
+    <script defer src="../src/character.js"></script>
+    <script defer src="./studio.js"></script>
+  </body>
+</html>

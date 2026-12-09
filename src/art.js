@@ -6,7 +6,8 @@ const { mergeGeometries } = THREE;
 
 // All assets share these soft, non-metallic clay materials and reusable geometries.
 const materials = new Map();
-function clay(color, roughness = 0.82) {
+function clay(color, roughness = 0.82, shared = true) {
+  if (!shared) return new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 });
   const key = `${color}:${roughness}`;
   if (!materials.has(key))
     materials.set(
