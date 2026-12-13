@@ -160,7 +160,7 @@
   // Each resolution keeps its own stable vertex order across all body changes.
   const templates = new Map();
   Guest.createBodySurface = function (worldView = false) {
-    const step = worldView ? 9 : 4;
+    const step = worldView ? 12.2 : 4;
     if (!templates.has(step)) templates.set(step,extract(step));
     const { points, faces } = templates.get(step);
     // Use the Float32BufferAttribute class from the local Three.js bundle.

@@ -1,7 +1,7 @@
 :root {
   font-family: system-ui, sans-serif;
   color: #29483d;
-  background: #dfe9d8;
+  background: #72c8ce;
 }
 
 * {
@@ -28,19 +28,56 @@ body {
   height: 100%;
 }
 
+#location,
+#view-mode,
 #character-link {
   position: fixed;
-  top: max(20px, env(safe-area-inset-top));
-  right: max(24px, env(safe-area-inset-right));
-  padding: 10px 16px;
-  border: 1px solid #ffffffa0;
-  border-radius: 12px;
-  background: #fbfcf3c0;
-  color: inherit;
+  top: max(18px, env(safe-area-inset-top));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 17px 0 13px;
+  border: 2px solid #fffef4;
+  border-radius: 24px;
+  background: #fff9e9f5;
+  box-shadow: 0 3px 0 #83543324, 0 5px 14px #5a482518;
+  color: #68462d;
   font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
   text-decoration: none;
+  user-select: none;
 }
 
+#location {
+  left: max(18px, env(safe-area-inset-left));
+  pointer-events: none;
+}
+
+#location svg { width: 27px; }
+
+#character-link {
+  right: max(18px, env(safe-area-inset-right));
+  color: #325e55;
+}
+
+#character-link svg { width: 21px; }
+#view-mode {
+  left: max(140px, calc(env(safe-area-inset-left) + 122px));
+  cursor: pointer;
+  font-family: inherit;
+  padding: 0 13px;
+  gap: 6px;
+}
+@media (max-width: 390px) {
+  #view-mode { top: calc(max(18px, env(safe-area-inset-top)) + 50px); left: max(18px, env(safe-area-inset-left)); }
+}
+#view-mode:hover,
+#character-link:hover { background: #fff; }
+#character-link:active { transform: translateY(2px); }
+
+#view-mode:focus-visible,
 #character-link:focus-visible {
   outline: 3px solid #9a704f;
   outline-offset: 3px;
@@ -53,6 +90,7 @@ body {
 #message,
 noscript {
   position: fixed;
+  z-index: 2;
   top: max(16px, env(safe-area-inset-top));
   left: 16px;
   right: 16px;

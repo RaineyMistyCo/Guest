@@ -2,24 +2,23 @@
   "use strict";
   const Guest = (window.Guest = {});
 
-// World units are metres. The initial world is deliberately one small, flat lawn.
+// World units are metres. The shore, walking surface and stream share the same island coordinates.
 const WORLD = Object.freeze({
-  radius: 14.5,
-  groundY: 0.12,
+  radius: 16.5,
+  groundY: 0.1,
   playerRadius: 0.27,
   seed: 617,
 });
 const MOTION = Object.freeze({
   walkSpeed: 2.15,
   runSpeed: 4.1,
-  acceleration: 9,
-  deceleration: 12,
-  turnRate: 12,
+  acceleration: 16,
+  deceleration: 21,
+  turnRate: 16,
 });
 const VIEW = Object.freeze({
-  height: 7.5,
-  followRate: 4.2,
-  lookAhead: 0.4,
+  height: 5.75,
+  followRate: 11,
 });
 const PALETTE = Object.freeze({
   sky: "#dfe9d8",

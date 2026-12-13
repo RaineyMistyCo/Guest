@@ -183,7 +183,7 @@
           a[k]*x+a[k+4]*y+a[k+8]*z+a[k+12],b[k]*x+b[k+4]*y+b[k+8]*z+b[k+12],t);
         floor=Math.min(floor,output[i+1]);
       }
-      const lift=-floor+0.044*running*gait*Math.max(0,Math.cos(phase*2));
+      const lift=-floor+(worldView?0.014:0.044)*running*gait*Math.max(0,Math.cos(phase*2));
       body.position.y=lift;
       named.Hips.position.y+=lift;
       position.needsUpdate=true;
@@ -200,13 +200,13 @@
       for (const sign of [1,-1]) {
         const i=sign===1?5:11;
         const stride=swing*sign, recovery=Math.max(0,Math.cos(phase)*sign)*gait;
-        const bend=0.08*gait+recovery*(0.48+running*0.71);
+        const bend=0.08*gait+recovery*(0.48+running*(worldView?0.48:0.71));
         joints[i].rotation.set(stride*(0.42+0.33*running),0,-sign*0.205*gait);
         joints[i+1].rotation.x=-gait*(0.18+running*0.66)-Math.max(0,stride)*0.12;
         joints[i+2].rotation.x=0.06*stride;
-        joints[i+3].rotation.set(-stride*(0.46+running*0.29)-bend*0.5,0,-sign*0.063*gait);
+        joints[i+3].rotation.set(-stride*(0.46+running*(worldView?0.08:0.29))-bend*0.5,0,-sign*0.063*gait);
         joints[i+4].rotation.x=bend;
-        joints[i+5].rotation.x=stride*(0.36+running*0.21)-bend*0.27;
+        joints[i+5].rotation.x=stride*(0.36+running*(worldView?0.06:0.21))-bend*0.27;
       }
       deform();
       standing=gait===0;

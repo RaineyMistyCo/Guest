@@ -70,9 +70,10 @@ function start() {
   if (hash.has("pose")) {
     try {
       const [x,z,yaw] = JSON.parse(hash.get("pose"));
-      if ([x,z,yaw].every(Number.isFinite) && Math.hypot(x,z)<=WORLD.radius-0.6) {
+      if ([x,z,yaw].every(Number.isFinite) && Math.hypot(x,z)<=WORLD.radius &&
+          Guest.island.edge(x,z)>0.4 && (Guest.island.bank(x,z)>0.4 ||
+          Guest.island.bridges.some(b=>Math.abs(z-b.z)<=0.781 && Math.abs(x-b.x)<=b.span))) {
         Object.assign(state,{x,z,yaw});
-        view.update(2,state,true);
       }
       hash.delete("pose");
       const url = new URL(location.href);
@@ -83,14 +84,57 @@ function start() {
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   let contextLost = false;
   let last = performance.now();
+  let interval=0, carry=0;
   let elapsed = 0;
-  let lastMoving = 0, lastShadow = -Infinity;
-  const shadows = graphics.renderer.shadowMap;
+  let lastActive = last, lastDraw = last;
+  const cast = Guest.contactShadow(graphics.scene,0.75,0.32);
+  cast.scale.set(1.2,0.66,1);
 
+  function resetTime() {
+    lastActive=last=performance.now();
+    interval=carry=0;
+  }
+  document.addEventListener("visibilitychange",resetTime);
+  // Smooth an occasional late refresh over the next few frames. A stall or
+  // tab switch must never cause a large catch-up step across the landscape.
+  function motionDelta(ms) {
+    if(ms<=0)return 0;
+    if(!interval || ms>150) {
+      carry=0;
+      interval=ms>150 || ms<4 ? 1000/60 : Math.min(ms,50);
+      return interval/1000;
+    }
+    // Keep an isolated missed refresh from doubling the scroll distance.
+    // A sustained cadence change still updates the estimate.
+    const limit=interval*0.30;
+    interval+=0.22*Math.max(-limit,Math.min(ms-interval,limit));
+    interval=Math.min(50,interval);
+    const available=ms+carry;
+    const step=Math.min(50,interval*1.10,Math.max(interval*0.90,interval+(available-interval)*0.19));
+    carry=Math.max(-interval,Math.min(interval,available-step));
+    return step/1000;
+  }
   function resize() {
+    lastActive = performance.now();
     graphics.resize(innerWidth, innerHeight);
     view.resize(innerWidth, innerHeight);
+    view.update(0,state);
   }
+  const modeButton=document.querySelector("#view-mode");
+  let fixed=false;
+  function toggleView(){
+    fixed=!fixed;
+    modeButton.querySelector("span").textContent=fixed?"跟随":"全岛";
+    view.setFixed(fixed);
+    view.resize(innerWidth,innerHeight);
+    view.update(0,state);
+    graphics.resetScroll();
+    lastActive=performance.now();
+  }
+  modeButton.addEventListener("click",toggleView);
+  window.addEventListener("keydown",event=>{
+    if(event.code==="KeyV" && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey)toggleView();
+  });
   window.addEventListener("resize", resize);
   resize();
 
@@ -103,8 +147,8 @@ function start() {
   });
   graphics.renderer.domElement.addEventListener("webglcontextrestored", () => {
     contextLost = false;
-    shadows.needsUpdate = true;
-    last = performance.now();
+    graphics.resetScroll();
+    resetTime();
     message.hidden = true;
   });
 
@@ -116,30 +160,27 @@ function start() {
     }
 
     const controls = input.sample();
-    if (controls.x || controls.z || state.speed || !character.isStanding()) lastMoving = now;
-    const resting = now-lastMoving>1200;
-    if (resting && !pendingAppearance && !shadows.needsUpdate && now-last<40) return;
-    const dt = Math.min((now - last) / 1000, 0.05);
+    const dt = motionDelta(now-last);
     last = now;
     elapsed += dt;
+    // Keep input sampling at display frequency, even while the scenery rests.
+    if (controls.x || controls.z || state.speed || !character.isStanding() || pendingAppearance) lastActive=now;
+    if (now-lastActive>1200 && now-lastDraw<40) return;
+    lastDraw=now;
 
-    const changed = !!pendingAppearance;
     if (pendingAppearance) {
       character.setParameters(pendingAppearance);
       pendingAppearance = null;
     }
-    stepMotion(state, controls, world.obstacles, dt);
-    character.root.position.set(state.x, WORLD.groundY, state.z);
+    stepMotion(state, controls, world, dt);
+    const y=world.ground(state.x,state.z);
+    character.root.position.set(state.x,y,state.z);
+    cast.position.set(state.x+0.31,y+0.018,state.z-0.16);
     character.root.rotation.y = state.yaw;
     character.update(dt, elapsed, state.speed, reducedMotion.matches);
-    world.update(elapsed, reducedMotion.matches);
-    view.update(dt, state, reducedMotion.matches);
-    // Refresh after the final stride, but reuse the depth map for slow foliage sway.
-    if (changed || !resting || now-lastShadow>=500 || shadows.needsUpdate) {
-      shadows.needsUpdate = true;
-      lastShadow = now;
-    }
-    graphics.renderer.render(graphics.scene, view.camera);
+    world.update(elapsed, reducedMotion.matches,state,dt);
+    view.update(dt,state);
+    graphics.draw(view.camera, character.root.position, reducedMotion.matches || fixed);
   }
 
   document.querySelector("#joystick").hidden = false;
