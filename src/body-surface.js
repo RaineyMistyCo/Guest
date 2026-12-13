@@ -57,7 +57,10 @@
         };
       }
       const cx = at(1), cz = at(2), rx = Math.sqrt(Math.max(0.01,at(3))), rz = Math.sqrt(Math.max(0.01,at(4)));
-      return (x,z) => (Math.sqrt(((x-cx)/rx)**2 + ((z-cz)/rz)**2)-1)*Math.min(rx,rz);
+      const distance=(x,z) => (Math.sqrt(((x-cx)/rx)**2 + ((z-cz)/rz)**2)-1)*Math.min(rx,rz);
+      distance.section={cx,cz,rx,rz};
+      distance.front=x=>cz+rz*Math.sqrt(Math.max(0,1-((x-cx)/rx)**2));
+      return distance;
     };
   }
   function join(a,b,k) {
@@ -65,15 +68,15 @@
     return Math.min(a,b)-overlap*overlap/(4*k);
   }
   const profiles = [skull,trunk,arm,leg].map(profile);
-  Guest.faceDepth = (x,y) => {
-    const distance=profiles[0](y);
-    let near=12,far=162;
-    for(let i=0;i<14;i++){
-      const z=(near+far)/2;
-      if(distance(x,z)>0) far=z;
-      else near=z;
-    }
-    return near;
+  // Cross sections for clothing anchors share the actual body profiles.
+  const rings={trunk:profiles[1],sleeve:profiles[2],leg:profiles[3]};
+  Guest.sectionAt=(region,y)=>rings[region]?.(y).section;
+  // Analytic front intersections sampled every pixel on the face. Linear
+  // interpolation avoids per-frame root searches during blinks and edits.
+  const planes=Array.from({length:202},(_,i)=>profiles[0](125+i).front);
+  Guest.faceDepth=(x,y)=>{
+    const t=Math.min(200.999,Math.max(0,y-125)), j=Math.floor(t);
+    return planes[j](x)*(1-t+j)+planes[j+1](x)*(t-j);
   };
   function slice(y) {
     const [head,body,sleeve,thigh] = profiles.map(at => at(y));

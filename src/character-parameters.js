@@ -2,13 +2,44 @@
   "use strict";
   const Guest = window.Guest;
   const DRESS_SLOTS = Object.freeze(["hair","features","expression","outfit","shoes"]);
+  // Every numeric control uses a neutral value of 1. Bounds, UI and storage share one schema.
+  const SCULPT_GROUPS = {
+    "body":[["height","身高",0.84,1.18,"矮","高"],
+      ["legLength","腿身比",0.83,1.17,"长躯干","长腿"],
+      ["build","体型",0.78,1.28,"纤细","圆润"],
+      ["shoulders","肩宽",0.81,1.19,"窄肩","宽肩"],
+      ["chest","胸部轮廓",0.66,1.38,"平缓","饱满"],
+      ["waist","腰围",0.72,1.26,"收腰","宽松"],
+      ["hips","胯宽",0.82,1.22,"窄","宽"],
+      ["seat","臀部轮廓",0.68,1.38,"平缓","圆翘"],
+      ["thigh","腿围",0.81,1.22,"纤细","饱满"]],
+    "head":[["headSize","头部大小",0.88,1.14,"小","大"],
+      ["headWidth","头宽",0.88,1.12,"窄","宽"],
+      ["headDepth","后脑与面部纵深",0.85,1.15,"浅","深"],
+      ["cheeks","脸颊",0.8,1.2,"清瘦","圆润"],
+      ["jaw","下颌宽度",0.75,1.25,"尖","方"],
+      ["chin","下巴长度",0.78,1.22,"短","长"],
+      ["hairVolume","发量",0.68,1.4,"贴头","蓬松"],
+      ["hairFlow","发梢摆动",0,1.6,"固定","轻盈"]],
+    "eyes":[["eyeSize","眼睛大小",0.77,1.19,"小","大"],
+      ["eyeGap","眼间距",0.82,1.18,"近","远"],
+      ["eyeLevel","眼睛高度",0.84,1.16,"低","高"],
+      ["eyeTilt","眼尾倾角",0.7,1.3,"下垂","上扬"],
+      ["browHeight","眉眼间距",0.7,1.3,"近","远"],
+      ["gaze","视线偏移",0.5,1.5,"向左","向右"]],
+    "mouth":[["noseSize","鼻子大小",0.7,1.33,"小","大"],
+      ["noseLevel","鼻子高度",0.8,1.2,"低","高"],
+      ["mouthSize","嘴巴大小",0.68,1.35,"小","大"],
+      ["mouthLevel","嘴巴高度",0.8,1.2,"低","高"],
+      ["smile","嘴角弧度",0,2,"微垂","上扬"]]
+  };
+  const fields=Object.values(SCULPT_GROUPS).flat();
   const CHARACTER_DEFAULTS = Object.freeze({
-    height: 1, build: 1, headSize: 1, faceShape: "round", skinColor: "#fac09b",
+    ...Object.fromEntries(fields.map(([key])=>[key,1])),
+    faceShape: "round", skinColor: "#fac09b",
     hair:"", features:"", expression:"", outfit:"", shoes:"",
   });
-  const CHARACTER_RANGES = Object.freeze({
-    height: [0.84, 1.18], build: [0.78, 1.28], headSize: [0.88, 1.14],
-  });
+  const CHARACTER_RANGES = Object.freeze(Object.fromEntries(fields.map(([key,,min,max])=>[key,[min,max]])));
   const CHARACTER_OPTIONS = Object.freeze({ faceShape: ["round","oval","softSquare","wide"] });
   const CHARACTER_COLORS = Object.freeze({
     skin: ["#ffe0c2","#fac09b","#df956f","#bc7957","#8d553e","#643e32"],
@@ -29,6 +60,8 @@
   function randomCharacterParameters() {
     const sample = (a,b) => Math.round(100*(a+Math.random()*(b-a)))/100;
     return { ...getCurrentCharacter(), height: sample(0.87,1.16), build: sample(0.81,1.24),
+      shoulders:sample(.92,1.12),waist:sample(.8,1.16),hips:sample(.9,1.12),seat:sample(.83,1.23),
+      legLength:sample(.88,1.13),chest:sample(.83,1.23),thigh:sample(.91,1.1),
       headSize: sample(0.9,1.12), faceShape: CHARACTER_OPTIONS.faceShape[Math.floor(Math.random()*4)] };
   }
 
@@ -137,7 +170,7 @@
   window.addEventListener("pagehide", () => { if (!stored) syncAddress(); });
 
   Object.assign(Guest, {
-    DRESS_SLOTS, CHARACTER_DEFAULTS, CHARACTER_OPTIONS, CHARACTER_RANGES, CHARACTER_COLORS,
+    SCULPT_GROUPS, DRESS_SLOTS, CHARACTER_DEFAULTS, CHARACTER_OPTIONS, CHARACTER_RANGES, CHARACTER_COLORS,
     normalizeCharacterParameters, randomCharacterParameters, readCharacterParameters,
     getCurrentCharacter, setCurrentCharacter, onCharacterChange, characterSnapshot, receiveCharacter,
   });

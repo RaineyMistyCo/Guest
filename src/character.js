@@ -17,34 +17,9 @@
       [prefix+"Knee",start+3,side*68,781,4], [prefix+"Foot",start+4,side*88,949,-12]);
   }
 
-  // Shared mapping for both the rest surface and joint centres. Height extends
-  // the body below the jaw independently of head size. Feet stay at local Y=0.
-  function vertical(y,p) {
-    if (y>=384) return (1026-y)*p.height*unit;
-    const ratio = p.faceShape==="oval" ? 1.10 : p.faceShape==="wide" ? 0.93 : p.faceShape==="softSquare" ? 0.978 : 1;
-    const headY = 676*p.height+(350-y)*p.headSize*ratio;
-    return mix((1026-y)*p.height,headY,1-smooth(346,384,y))*unit;
-  }
-  function shape(x,y,z,p,out) {
-    const head = 1-smooth(346,384,y);
-    const jaw = smooth(168,309,y), cheek = smooth(149,245,y)*(1-smooth(290,348,y));
-    const oval=p.faceShape==="oval", wide=p.faceShape==="wide", square=p.faceShape==="softSquare";
-    const faceWidth = oval ? 0.94-0.095*jaw : wide ? 1.095+0.035*cheek : square ? 1+0.115*jaw : 1;
-    const fat = p.build-1;
-    // Keep waist fullness local to the torso, clear of the forearms.
-    const reach = 63 + Math.max(0,y-460)*0.4;
-    const torso = 1-smooth(reach-8,reach+12,Math.abs(x));
-    const waist = smooth(405,494,y)*(1-smooth(512,622,y))*torso;
-    const amount = 0.64+0.47*waist-0.32*smooth(750,960,y);
-    const width = 1 + fat*amount;
-    const depth = 1 + fat*(amount+0.18);
-    const squared = square ? 0.10*cheek : 0;
-    const sx = faceWidth*(1+squared*Math.min(1,(z/130)**2));
-    const sz = 1+squared*Math.min(1,(x/135)**2);
-    out.set(x*mix(width,p.headSize*sx,head)*unit, vertical(y,p),
-      z*mix(depth,p.headSize*sz,head)*unit);
-    return out;
-  }
+  const {shape,skinHeight}=Guest.fitModel;
+  const bodyKeys=Guest.SCULPT_GROUPS.body.map(([key])=>key);
+  const headKeys=["faceShape","headSize","headWidth","headDepth","cheeks","jaw","chin"];
 
   // Two neighbouring transforms per vertex. The shoulder/hip transitions
   // fade into the trunk before the elbow and knee rotations begin.
@@ -74,14 +49,14 @@
 
   // Positions share an indexed surface. Accumulate area-weighted normals
   // directly in the dynamic attribute instead of repeated attribute lookups.
-  function updateNormals(geometry) {
+  function updateNormals(geometry,ids=geometry.index.array) {
     const {position,normal}=geometry.attributes;
     if (!normal) {
-      geometry.computeVertexNormals();
-      geometry.attributes.normal.setUsage(THREE.DynamicDrawUsage);
-      return;
+      geometry.setAttribute("normal",new position.constructor(new Float32Array(position.array.length),3)
+        .setUsage(THREE.DynamicDrawUsage));
+      return updateNormals(geometry,ids);
     }
-    const points=position.array, ids=geometry.index.array, n=normal.array;
+    const points=position.array,n=normal.array;
     n.fill(0);
     for (let i=0;i<ids.length;i+=3) {
       const a=3*ids[i], b=3*ids[i+1], c=3*ids[i+2];
@@ -111,6 +86,8 @@
     body.name="ClayBody";
     body.castShadow=true;
     root.add(body);
+    const fullIndex=geometry.index.array;
+    const bindNormals=new Float32Array(points.length);
     const wardrobe=Guest.createWardrobe(root,geometry,points,worldView,shape,bind,updateNormals);
     const rest=new Float32Array(points.length);
     const weights=new Float32Array(points.length);
@@ -128,6 +105,7 @@
     const inverseBind=joints.map(()=>new THREE.Matrix4());
     const inverseRoot=new THREE.Matrix4();
     const point=new THREE.Vector3();
+    const motion=Guest.createCharacterMotion();
     let p,metrics,gait=0,phase=0,running=0,standing=false;
 
     const stride=()=>Math.sin(phase)*gait*(.48+running*(worldView ? .29 : .62))*p.height;
@@ -136,18 +114,35 @@
       const previous = p;
       p=Guest.normalizeCharacterParameters(value);
       material.color.set(p.skinColor);
-      const sameShape = previous && previous.build===p.build &&
-        previous.headSize===p.headSize && previous.faceShape===p.faceShape;
+      const changed=k=>!previous || p[k]!==previous[k];
+      const headChange=headKeys.some(changed),bodyChange=bodyKeys.some(changed);
       wardrobe.fit(p);
-      if (sameShape && previous.height===p.height && previous.hair===p.hair) {
-        wardrobe.pose(gait===0 ? null : matrices,body.position.y,stride(),knee());
+      if (!headChange && !bodyChange && !changed("hair") && !changed("hairVolume")) {
+        wardrobe.pose(gait===0 && !motion.state.active ? null : matrices,body.position.y,stride(),knee(),motion.state);
         return;
       }
-      if (sameShape) {
-        // Height never changes X/Z. Re-evaluate from template Y, avoiding drift.
-        for (let i=1;i<points.length;i+=3) rest[i]=vertical(points[i],p);
+      const onlyLength=previous && !headChange &&
+        !bodyKeys.some(k=>k!=="height" && k!=="legLength" && changed(k));
+      if (onlyLength) {
+        if(bodyChange)for(let i=0;i<points.length;i+=3) {
+          const y=points[i+1];
+          // A short torso also broadens the transition around the waist.
+          if(y>=350 && y<630)shape(points[i],y,points[i+2],p,point).toArray(rest,i);
+          else rest[i+1]=skinHeight(points[i],y,p);
+        }
       } else {
-        for (let i=0;i<points.length;i+=3) shape(points[i],points[i+1],points[i+2],p,point).toArray(rest,i);
+        for (let i=0;i<points.length;i+=3) {
+          const y=points[i+1];
+          if(previous && ((y>384 && !bodyChange) || (y<346 && !headChange && !changed("height")))) continue;
+          shape(points[i],y,points[i+2],p,point).toArray(rest,i);
+        }
+      }
+      // The draw mask is independent of skin shading. Cache the complete
+      // bind surface, including parts currently inside a garment.
+      if(headChange || bodyChange) {
+        geometry.attributes.position.array.set(rest);
+        updateNormals(geometry,fullIndex);
+        bindNormals.set(geometry.attributes.normal.array);
       }
       layout.forEach(([,parent,x,y,z],i)=>{
         const a=shape(x,y,z,p,anchors[i]);
@@ -155,11 +150,12 @@
         if (parent>=0) joints[i].position.sub(anchors[parent]);
         inverseBind[i].makeTranslation(-a.x,-a.y,-a.z);
       });
-      const height=shape(0,p.hair?10:56,0,p,point).y;
+      const height=shape(0,p.hair?5:56,0,p,point,p.hair?"hair":"skin").y;
       const headExtent=(height-676*p.height*unit)/2;
-      const headWidth=shape(p.hair?240:174,267,0,p,point).x*2;
+      const headWidth=Math.max(shape(p.hair?248:174,267,0,p,point,p.hair?"hair":"skin").x*2,
+        unit*p.headSize*p.headDepth*(p.hair==="B"?476:p.hair?392:304));
       metrics={ height, headCenter:height-headExtent, headExtent, headWidth,
-        width: Math.max(headWidth,shape(217,631,0,p,point).x*2) };
+        width: Math.max(headWidth,shape(230,631,0,p,point).x*2) };
       standing=false;
       pose();
       geometry.computeBoundingSphere();
@@ -171,30 +167,35 @@
     function deform() {
       const position=geometry.attributes.position;
       shadow.scale.set(1+(p.build-1)*0.5,0.62,1);
-      if (gait===0) {
+      if (gait===0 && !motion.state.active) {
         position.array.set(rest);
         position.needsUpdate=true;
         body.position.y=0;
-        updateNormals(geometry);
+        geometry.attributes.normal.array.set(bindNormals);
+        geometry.attributes.normal.needsUpdate=true;
         return;
       }
       root.updateWorldMatrix(true,true);
       inverseRoot.copy(root.matrixWorld).invert();
       joints.forEach((joint,i)=>matrices[i].multiplyMatrices(inverseRoot,joint.matrixWorld).multiply(inverseBind[i]));
-      const output=position.array;
+      const output=position.array,normals=geometry.attributes.normal.array;
       let floor=Infinity;
       for (let i=0;i<rest.length;i+=3) {
         const x=rest[i],y=rest[i+1],z=rest[i+2];
         const a=matrices[weights[i]].elements,b=matrices[weights[i+1]].elements,t=weights[i+2];
-        for (let k=0;k<3;k++) output[i+k]=mix(
-          a[k]*x+a[k+4]*y+a[k+8]*z+a[k+12],b[k]*x+b[k+4]*y+b[k+8]*z+b[k+12],t);
+        const nx=bindNormals[i],ny=bindNormals[i+1],nz=bindNormals[i+2];
+        for (let k=0;k<3;k++){
+          const r0=mix(a[k],b[k],t), r1=mix(a[k+4],b[k+4],t), r2=mix(a[k+8],b[k+8],t);
+          output[i+k]=r0*x+r1*y+r2*z+mix(a[k+12],b[k+12],t);
+          normals[i+k]=r0*nx+r1*ny+r2*nz;
+        }
         floor=Math.min(floor,output[i+1]);
       }
       const lift=-floor+(worldView?0.014:0.044)*running*gait*Math.max(0,Math.cos(phase*2));
       body.position.y=lift;
       named.Hips.position.y+=lift;
       position.needsUpdate=true;
-      updateNormals(geometry);
+      geometry.attributes.normal.needsUpdate=true;
     }
     function pose() {
       const swing=Math.sin(phase)*gait;
@@ -208,15 +209,18 @@
         const i=sign===1?5:11;
         const stride=swing*sign, recovery=Math.max(0,Math.cos(phase)*sign)*gait;
         const bend=0.08*gait+recovery*(0.48+running*(worldView?0.48:0.71));
-        joints[i].rotation.set(stride*(0.42+0.33*running),0,-sign*0.205*gait);
+        const skirt=p.outfit==="A"||p.outfit==="B";
+        const room=skirt ? .088+.069*running : .16;
+        joints[i].rotation.set(stride*(0.42+0.33*running),0,-sign*room*gait);
         joints[i+1].rotation.x=-gait*(0.18+running*0.66)-Math.max(0,stride)*0.12;
         joints[i+2].rotation.x=0.06*stride;
         joints[i+3].rotation.set(-stride*(0.46+running*(worldView?0.08:0.29))-bend*0.5,0,-sign*0.063*gait);
         joints[i+4].rotation.x=bend;
         joints[i+5].rotation.x=stride*(0.36+running*(worldView?0.06:0.21))-bend*0.27;
       }
+      motion.apply(named,joints,gait);
       deform();
-      wardrobe.pose(gait===0 ? null : matrices,body.position.y,stride(),knee());
+      wardrobe.pose(gait===0 && !motion.state.active ? null : matrices,body.position.y,stride(),knee(),motion.state);
       standing=gait===0;
     }
     setParameters(initial);
@@ -224,12 +228,14 @@
       root, body, garments:wardrobe.meshes, joints:named, setParameters, isStanding:()=>standing,
       getParameters:()=>({...p}), getMetrics:()=>({...metrics}),
       getRestPositions:()=>rest.slice(),
-      update(dt,time,speed=0) {
-        if (speed===0 && standing) return;
+      update(dt,time,speed=0,reduced=false,action="idle") {
+        const mode=reduced?"still":action;
+        if(mode==="still" && !motion.state.active && speed===0 && standing) return;
         gait=THREE.MathUtils.damp(gait,Math.min(1,speed/2.15),14,dt);
         if (speed===0 && gait<0.001) gait=0;
         running=THREE.MathUtils.damp(running,smooth(2.2,4.1,speed),12,dt);
         phase+=dt*(7.4+running*3.5)*Math.min(speed/2.15,1.12);
+        motion.sample(dt,mode,gait,phase,running,root.rotation.y,p);
         pose();
       },
       dispose(){

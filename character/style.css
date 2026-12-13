@@ -194,3 +194,40 @@ h1 { font-size: 16px; font-weight: 500; letter-spacing: 2px; margin: 0; }
   .modes button { padding:6px 12px; }
   .part button { padding:11px 0; }
 }
+
+.panel-title { padding-inline:18px; gap:6px; }
+.modes { gap:3px; }
+.modes button { padding:8px 12px; letter-spacing:1px; }
+.edit-tools { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:14px 19px 4px; }
+.sub-tabs { display:flex; gap:5px; }
+.sub-tabs button, #isolate, [data-add] { font-size:12px; padding:7px 12px; color:#54644f; background:#efefe7; border-radius:9px; }
+.sub-tabs button[aria-pressed=true] { background:#e1eadb; box-shadow:inset 0 0 0 1px #b6c8ad; color:#315535; }
+#isolate { padding-inline:5px; background:none; color:#826048; }
+#isolate[aria-pressed=true], [data-add] { background:#f9e7da; color:#914e31; }
+[data-add] { margin:0 5px 16px 0; }
+.range-field input { margin:0; }
+.range-ends { color:#787f71; }
+.editor-note { color:#6f7c67; }
+.animation-control button { padding:10px 12px; }
+@media(max-width:980px) {
+  .modes button { padding:8px 9px; letter-spacing:0; }
+  .animation-control button { padding:9px 8px; }
+  .edit-tools { padding:10px 16px 0; }
+  .sub-tabs button { padding:7px 10px; }
+}
+@media(max-width:760px) {
+  .actions { display:grid; grid-template-columns:auto 1fr auto; padding-inline:9px; gap:6px; }
+  .random-button svg { display:none; }
+  .animation-control { justify-self:center; min-width:0; }
+  .animation-control button { padding-inline:clamp(4px,1vw,8px); white-space:nowrap; }
+  .editor .panel-title { padding-block:5px; }
+  .edit-tools { padding-top:6px; }
+  .sub-tabs button { padding:5px 10px; }
+}
+@media(max-width:420px) {
+  body { grid-template-rows:calc(50px + env(safe-area-inset-top)) minmax(0,1fr) calc(86px + env(safe-area-inset-bottom)); }
+  .actions { grid-template-columns:1fr 1fr; grid-template-rows:31px 33px; padding:4px 14px; }
+  .animation-control { grid-column:1/-1; grid-row:1; justify-content:space-around; width:100%; }
+  .animation-control button { flex:1; padding:6px 4px; }
+  .random-button, .return-button { padding:7px 12px; }
+}

@@ -87,12 +87,13 @@ function start() {
   let interval=0, carry=0;
   let elapsed = 0;
   let lastActive = last, lastDraw = last;
+  let animationDt = 0;
   const cast = Guest.contactShadow(graphics.scene,0.75,0.32);
   cast.scale.set(1.2,0.66,1);
 
   function resetTime() {
     lastActive=last=performance.now();
-    interval=carry=0;
+    interval=carry=animationDt=0;
   }
   document.addEventListener("visibilitychange",resetTime);
   // Smooth an occasional late refresh over the next few frames. A stall or
@@ -163,6 +164,7 @@ function start() {
     const dt = motionDelta(now-last);
     last = now;
     elapsed += dt;
+    animationDt=Math.min(.06,animationDt+dt);
     // Keep input sampling at display frequency, even while the scenery rests.
     if (controls.x || controls.z || state.speed || !character.isStanding() || pendingAppearance) lastActive=now;
     if (now-lastActive>1200 && now-lastDraw<40) return;
@@ -177,7 +179,8 @@ function start() {
     character.root.position.set(state.x,y,state.z);
     cast.position.set(state.x+0.31,y+0.018,state.z-0.16);
     character.root.rotation.y = state.yaw;
-    character.update(dt, elapsed, state.speed, reducedMotion.matches);
+    character.update(animationDt, elapsed, state.speed, reducedMotion.matches);
+    animationDt=0;
     world.update(elapsed, reducedMotion.matches,state,dt);
     view.update(dt,state);
     graphics.draw(view.camera, character.root.position, reducedMotion.matches || fixed);

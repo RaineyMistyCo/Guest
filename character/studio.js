@@ -25,7 +25,17 @@
   function start() {
     let parameters = readCharacterParameters();
     let skeleton = false;
-    let motion = "idle";
+    let motion = "idle", editor="dress", section=0, isolated=false;
+    const groups=Guest.SCULPT_GROUPS;
+    const pages={
+      body:[["比例",groups.body.slice(0,4)],["曲线",groups.body.slice(4)],["肤色",[]]],
+      head:[["脸型",groups.head.slice(0,3)],["轮廓",groups.head.slice(3,6)],["头发",groups.head.slice(6)]],
+      eyes:[["眉眼",groups.eyes],["鼻唇",groups.mouth]]
+    };
+    function preview(){
+      if(!isolated) return parameters;
+      return editor==="body"?{...parameters,outfit:"",shoes:""}:{...parameters,hair:""};
+    }
     let framing = "body";
     let pendingRebuild = false;
     let contextLost = false;
@@ -59,6 +69,7 @@
     let metrics = character.getMetrics();
     const camera = new THREE.OrthographicCamera(-2, 2, 2, -2, 0.1, 50);
     const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+    if(reducedMotion.matches)motion="still";
     let yaw = 0;
     let pitch = 0;
     let zoom = 1;
@@ -218,9 +229,12 @@
     }
 
     $("#reset").addEventListener("click",()=>{
-      setParameters({...CHARACTER_DEFAULTS,...Object.fromEntries(Guest.DRESS_SLOTS.map(k=>[k,parameters[k]]))});
+      const patch=Object.fromEntries(pages[editor][section][1].map(([k])=>[k,1]));
+      if(editor==="head" && section===0) patch.faceShape=CHARACTER_DEFAULTS.faceShape;
+      if(editor==="body" && section===2) patch.skinColor=CHARACTER_DEFAULTS.skinColor;
+      setParameters({...parameters,...patch});
       renderPanel();
-      notice("已恢复设计图中的素体比例。");
+      notice("已重置当前区域，其他设置已保留。");
     });
     $("#skeleton").addEventListener("click",event=>{
       skeleton=!skeleton;
@@ -245,14 +259,42 @@
       return `<div class="field"><div class="field-heading">${label}</div><div class="swatches" role="group" aria-label="${label}">${buttons}</div><label class="custom-color" for="param-${key}"><span>也可以选一个自己的颜色</span><input id="param-${key}" type="color" data-param="${key}" value="${parameters[key]}" aria-label="自选${label}" /></label></div>`;
     }
 
-    function renderPanel() {
-      $("#options").innerHTML = range("身高","height",0.84,1.18,0.01,"矮","高")
-        + range("体型","build",0.78,1.28,0.01,"纤细","圆润")
-        + range("头部大小","headSize",0.88,1.14,0.01,"小","大")
-        + choices("脸型","faceShape","face")
-        + colors("黏土颜色","skinColor","skin");
+    function renderPanel(){
+      if(editor==="dress") return;
+      const [,fields]=pages[editor][section];
+      $(".sub-tabs").innerHTML=pages[editor].map(([label],i)=>
+        '<button type="button" data-section="'+i+'" aria-pressed="'+(i===section)+'">'+label+'</button>'
+      ).join("");
+      const isolate=$("#isolate");
+      isolate.hidden=editor==="head" && section===2;
+      isolate.textContent=(isolated?"显示":"隐藏")+(editor==="body"?"服装":"头发");
+      isolate.setAttribute("aria-pressed",isolated);
+      const lead=editor==="head" && section===0?choices("脸型","faceShape","face"):
+        editor==="body" && section===2?colors("黏土颜色","skinColor","skin"):"";
+      let hint="";
+      if(editor==="eyes" || (editor==="head" && section===2)){
+        const needs=editor==="head"?["hair"]:section?["features","expression"]:["features"];
+        hint=needs.map(k=>'<button type="button" data-add="'+k+'" '+(parameters[k]?"hidden":"")+'>装上'+parts[k][0]+'预览</button>').join("");
+      }
+      $("#options").innerHTML=lead+hint+fields.map(([k,name,lo,hi,a,b])=>range(name,k,lo,hi,.01,a,b)).join("");
+      $("#options").scrollTop=0;
     }
-
+    $(".sub-tabs").addEventListener("click",event=>{
+      const b=event.target.closest("[data-section]");
+      if(!b)return;
+      section=Number(b.dataset.section);
+      if(editor==="head" && section===2){isolated=false;pendingRebuild=true;}
+      renderPanel();
+    });
+    $("#isolate").addEventListener("click",()=>{
+      isolated=!isolated;
+      pendingRebuild=true;
+      renderPanel();
+    });
+    $("#options").addEventListener("click",event=>{
+      const b=event.target.closest("[data-add]");
+      if(b)setParameters({...parameters,[b.dataset.add]:"A"});
+    });
     $("#options").addEventListener("input", event => {
       const input = event.target.closest("input[data-param]");
       if (!input) return;
@@ -301,6 +343,7 @@
       $(".parts").append(row);
     }
     function markLook(){
+      for(const b of document.querySelectorAll("[data-add]")) b.hidden=!!parameters[b.dataset.add];
       for(const b of closet.querySelectorAll("[data-set]"))
         b.setAttribute("aria-pressed",Guest.DRESS_SLOTS.every(k=>parameters[k]===b.dataset.set));
       for(const b of closet.querySelectorAll("[data-part]"))
@@ -340,10 +383,18 @@
     });
     $("#clear-look").addEventListener("click",()=>setParameters({...parameters,...dress("")}));
     for(const mode of document.querySelectorAll("[data-mode]")) mode.addEventListener("click",()=>{
-      const body=mode.dataset.mode==="body";
-      closet.hidden=$("#clear-look").hidden=body;
-      $("#options").hidden=$("#reset").hidden=!body;
-      $("#random-button span").textContent=body?"随机体型":"随机搭配";
+      if(mode.dataset.mode===editor)return;
+      editor=mode.dataset.mode; section=0;isolated=false;
+      const editing=editor!=="dress";
+      closet.hidden=$("#clear-look").hidden=editing;
+      $("#options").hidden=$("#reset").hidden=$(".edit-tools").hidden=!editing;
+      $("#random-button span").textContent=({body:"随机体型",head:"随机头型",eyes:"随机五官",dress:"随机搭配"})[editor];
+      if(framing!=="sheet"){
+        selectFrame(editor==="eyes"||editor==="head"?"face":"body");
+        if(editor==="eyes")selectAngle(0);
+      }
+      renderPanel();
+      pendingRebuild=true;
       for(const b of document.querySelectorAll("[data-mode]")) b.setAttribute("aria-pressed",b===mode);
     });
     $("#random-button").addEventListener("click", () => {
@@ -352,12 +403,20 @@
         setParameters({...parameters,...Object.fromEntries(picks)});
         return;
       }
-      setParameters(randomCharacterParameters());
+      if(editor==="body"){
+        const random=randomCharacterParameters();
+        setParameters({...parameters,...Object.fromEntries(groups.body.map(([k])=>[k,random[k]]))});
+      } else {
+        const fields=editor==="head"?groups.head:[...groups.eyes,...groups.mouth];
+        const patch=Object.fromEntries(fields.map(([k,,lo,hi])=>[k,Math.round((lo+(hi-lo)*(.14+.72*Math.random()))*100)/100]));
+        if(editor==="head") patch.faceShape=Guest.CHARACTER_OPTIONS.faceShape[Math.floor(Math.random()*4)];
+        setParameters({...parameters,...patch});
+      }
       renderPanel();
-      notice("已随机调整体型和脸型。");
     });
 
     document.querySelectorAll("[data-motion]").forEach(button => {
+      button.setAttribute("aria-pressed",String(button.dataset.motion===motion));
       button.addEventListener("click", () => {
         motion = button.dataset.motion;
         document.querySelectorAll("[data-motion]").forEach(option => option.setAttribute("aria-pressed", String(option === button)));
@@ -481,22 +540,26 @@
     function frame(now) {
       requestAnimationFrame(frame);
       if (document.hidden || contextLost) { last = now; return; }
+      // Cap gentle idle animation only. Pointer, slider and locomotion
+      // frames immediately bypass the cap.
+      const key = [yaw,pitch,zoom,framing,skeleton,width,height,motion].join("/");
+      if(!pendingRebuild && motion==="idle" && viewKey===key && now-last<30) return;
       const dt = Math.min((now - last) / 1000, 0.05);
       last = now;
       elapsed += dt;
-      const key = [yaw,pitch,zoom,framing,skeleton,width,height,motion].join("/");
-      if (!pendingRebuild && motion==="idle" && character.isStanding() && viewKey===key) return;
+      if (!pendingRebuild && motion==="still" && character.isStanding() && viewKey===key) return;
       viewKey=key;
       if (pendingRebuild) {
         flushEdit();
-        character.setParameters(parameters);
+        character.setParameters(preview());
         metrics = character.getMetrics();
         pendingRebuild = false;
       }
       character.root.rotation.y = yaw;
-      character.update(dt, elapsed, motion === "run" ? 4.1 : motion === "walk" ? 2.15 : 0, reducedMotion.matches);
+      character.update(dt, elapsed, motion === "run" ? 4.1 : motion === "walk" ? 2.15 : 0, false, motion);
       const sheet=framing==="sheet", face=framing==="face";
-      const gap=metrics.width*1.05;
+      const spanWidth=metrics.width*(motion==="wave"?1.31:1);
+      const gap=spanWidth*1.05;
       character.root.position.x=sheet ? -gap : 0;
       const garments=sheet?character.garments():[];
       copies.forEach((group,i)=>{
@@ -520,7 +583,7 @@
       });
       const margin = Math.min(0.26,Math.max(0.067,(width<=440 ? 50 : 74)/height));
       const half=face ? metrics.headExtent*1.2 : metrics.height*0.5;
-      const span=face ? metrics.headWidth : sheet ? 2*gap+metrics.width : metrics.width;
+      const span=face ? metrics.headWidth : sheet ? 2*gap+spanWidth : spanWidth;
       halfHeight=Math.max(half/(1-2*margin),span*0.54*height/width)/zoom;
       focusY=face ? metrics.headCenter : metrics.height*0.5;
       camera.left = -halfHeight * width / height;
