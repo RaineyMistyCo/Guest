@@ -65,6 +65,16 @@
     return Math.min(a,b)-overlap*overlap/(4*k);
   }
   const profiles = [skull,trunk,arm,leg].map(profile);
+  Guest.faceDepth = (x,y) => {
+    const distance=profiles[0](y);
+    let near=12,far=162;
+    for(let i=0;i<14;i++){
+      const z=(near+far)/2;
+      if(distance(x,z)>0) far=z;
+      else near=z;
+    }
+    return near;
+  };
   function slice(y) {
     const [head,body,sleeve,thigh] = profiles.map(at => at(y));
     const shoulder = 5 + 31*(1-smooth(414,476,y));

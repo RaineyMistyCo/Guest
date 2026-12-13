@@ -11,10 +11,12 @@
 - `src/movement.js` 根据经过的时间积分移动，并将较长的帧拆开做碰撞检测。镜头根据实际位移连续跟随。系统开启减少动态效果时关闭风车转动、水面动画和滚动时的背景平滑。
 - `src/renderer.js` 沿镜头平移方向对当前帧的背景进行短距离采样，人物周围和界面保持清晰。项目使用的 Three.js 精简包已导出 `WebGLRenderTarget` 和 `ShaderMaterial`，升级时需保留这两个导出。
 
-## 素体工作台
+## 角色工作台
 
-从主世界右上角「角色造型」进入，或双击 `character/index.html`。默认采用无五官的黏土素体。拖动旋转，滚轮或双指缩放。使用「全身」「头部」「三视图」查看比例，或单独查看正面、侧面和背面。「关节」显示 17 个关节及其连线，可配合站立、行走、奔跑预览。
+从主世界右上角「角色造型」进入，或双击 `character/index.html`。新角色预览 A 套装，旧存档保留原有素体及比例。拖动旋转，滚轮或双指缩放。使用「全身」「头部」「三视图」查看比例，或单独查看正面、侧面和背面。「关节」显示 17 个关节及其连线，可配合站立、行走、奔跑预览。
 
+- 「换装」里可一键试穿 A 林间物语、B 花瓷舞会、C 柔雾日常。发型、五官、表情、服装、鞋子可各自选择，点「无」卸下单项。「随机搭配」不改变素体，「卸下全部」回到原素体。
+- 五官包含眉眼、鼻子和腮红，表情切换嘴型。金色耳环随 C 发型装卸，领饰、腰带、上下装随各自服装装卸。
 - 身高调节下颌以下的高度，头部大小独立控制。体型调整躯干及四肢的宽度和厚度。
 - 脸型有柔圆脸、鹅蛋脸、圆角脸和饱满脸。黏土颜色可自选。
 - 「随机体型」保留颜色。「恢复原型」恢复三视图的基础比例和颜色。
@@ -30,4 +32,9 @@
 - `Guest.createCharacter(scene, parameters)` 返回的对象提供 `root`、`body`、`joints`、`setParameters()`、`getParameters()`、`getMetrics()`、`update()` 和 `dispose()`。调用 `getRestPositions()` 可取得当前体型静止姿态下的局部顶点副本。对应三角形索引在 `body.geometry.index`，实时变形后的顶点在 `body.geometry.attributes.position`。计算世界坐标时需应用 `body.matrixWorld`。
 - `Guest.getCurrentCharacter()`、`Guest.setCurrentCharacter(parameters)`、`Guest.onCharacterChange(listener)` 管理共享状态。更新外观会保留角色的根节点、网格、位置和运动状态。
 
-这一阶段仅提供基础素体。发型、五官表情、服装、鞋子及衣物贴合算法尚未实现。
+## 换装模型
+
+- `src/character-parameters.js` 的 `DRESS_SLOTS` 定义 hair、features、expression、outfit、shoes。每个字段接受 A、B、C 或空字符串。仅替换一件时使用 `Guest.setCurrentCharacter({...Guest.getCurrentCharacter(), shoes:"B"})`。
+- `src/portraits.js` 生成发型、眉眼、鼻子和嘴型。五官依照头部隐式曲面取深度。头部件使用头关节矩阵。
+- `src/garments.js` 生成服装、鞋和服饰细节。`src/wardrobe.js` 缓存各精度的基础网格，按当前素体比例变形，使用原骨架蒙皮，按穿着情况隐藏被覆盖的素体三角形。活动索引数量见 `body.geometry.drawRange.count`。用 `character.garments()` 取得当前已装配的网格。
+- 贴合规则针对这三套模型。裙摆依据步幅和屈膝程度调整，没有通用布料物理模拟。

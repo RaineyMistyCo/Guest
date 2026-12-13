@@ -45,14 +45,14 @@
     container.append(canvas);
 
     const scene = new THREE.Scene();
-    scene.add(new THREE.HemisphereLight("#fff8ee","#ffd5be",2.12));
+    scene.add(new THREE.HemisphereLight("#fff8ee","#ebc7bc",1.65));
     function light(color,intensity,x,y,z) {
       const source=new THREE.DirectionalLight(color,intensity);
       source.position.set(x,y,z);
       scene.add(source);
     }
-    light("#fff4eb",1.24,-3,5,5);
-    light("#fff0ea",0.94,4,1,4);
+    light("#fff4eb",1.68,-3,5,5);
+    light("#fff0ea",0.8,4,1,4);
     light("#fff6ed",1.9,2,3,-4);
 
     const character = createCharacter(scene, parameters);
@@ -181,6 +181,7 @@
       const next = normalizeCharacterParameters(value);
       if (JSON.stringify(next) === JSON.stringify(parameters)) return;
       parameters = next;
+      markLook();
       pendingRebuild = dirty = true;
       if (!defer) flushEdit();
     }
@@ -188,6 +189,7 @@
     Guest.onCharacterChange(value => {
       if (dirty || JSON.stringify(value) === JSON.stringify(parameters)) return;
       parameters = value;
+      markLook();
       pendingRebuild = true;
       updateWorldLink();
       // Preserve focus and pointer capture when external changes arrive.
@@ -216,7 +218,7 @@
     }
 
     $("#reset").addEventListener("click",()=>{
-      setParameters(CHARACTER_DEFAULTS);
+      setParameters({...CHARACTER_DEFAULTS,...Object.fromEntries(Guest.DRESS_SLOTS.map(k=>[k,parameters[k]]))});
       renderPanel();
       notice("已恢复设计图中的素体比例。");
     });
@@ -271,7 +273,85 @@
       if (input) input.value = parameters[key];
     });
 
+    const sets=["A","B","C"];
+    const titles=["林间物语","花瓷舞会","柔雾日常"];
+    const parts={
+      hair:["发型","栗色卷","低盘发","可可波波"],
+      features:["五官","杏眼","琥珀瞳","半睐眼"],
+      expression:["表情","浅笑","甜笑","抿唇"],
+      outfit:["服装","长外套","花瓣裙","西裤装"],
+      shoes:["鞋子","短靴","玛丽珍","浅口鞋"]
+    };
+    function dress(id) {
+      return Object.fromEntries(Guest.DRESS_SLOTS.map(k=>[k,id]));
+    }
+    const closet=$("#closet");
+    $(".looks").innerHTML=sets.map((id,i)=>
+      '<button class="look" type="button" data-set="'+id+'" aria-label="'+id+' '+titles[i]+'"><canvas width="220" height="250" aria-hidden="true"></canvas><span><b>'+id+'</b>'+titles[i]+'</span></button>'
+    ).join("");
+    for(const [key,[name,...items]] of Object.entries(parts)) {
+      const row=document.createElement("div");
+      row.className="part";
+      row.role="group";
+      row.setAttribute("aria-label",name);
+      row.innerHTML='<strong>'+name+'</strong>'+[...sets,""].map((id,i)=>{
+        const label=id ? items[i] : "无";
+        return '<button type="button" data-part="'+key+'" data-id="'+id+'" aria-label="'+name+' · '+label+'">'+label+'</button>';
+      }).join("");
+      $(".parts").append(row);
+    }
+    function markLook(){
+      for(const b of closet.querySelectorAll("[data-set]"))
+        b.setAttribute("aria-pressed",Guest.DRESS_SLOTS.every(k=>parameters[k]===b.dataset.set));
+      for(const b of closet.querySelectorAll("[data-part]"))
+        b.setAttribute("aria-pressed",parameters[b.dataset.part]===b.dataset.id);
+      $("#clear-look").disabled=Guest.DRESS_SLOTS.every(k=>!parameters[k]);
+    }
+    // Capture a thumbnail per preset once with the same meshes and lights.
+    // No extra WebGL context, continuous rendering or external assets.
+    function thumbnails(){
+      const portrait=new THREE.OrthographicCamera(-.607,.607,.69,-.69,.1,20);
+      portrait.position.set(0,1.69,5);
+      const model=createCharacter(scene,dress("A"),{worldView:true});
+      character.root.visible=false;
+      for(const copy of copies) copy.visible=false;
+      for(const contact of contacts) contact.visible=false;
+      renderer.setSize(220,250,false);
+      sets.forEach((id,i)=>{
+        model.setParameters(dress(id));
+        model.root.rotation.y=[.33,.55,-.38][i];
+        renderer.setClearColor(["#e9e8d9","#f4e0da","#ece3e7"][i]);
+        renderer.render(scene,portrait);
+        const preview=closet.querySelectorAll("canvas")[i];
+        preview.getContext("2d").drawImage(canvas,0,0,220,250);
+      });
+      model.dispose();
+      character.root.visible=true;
+      renderer.setClearColor("#fcf5ed",1);
+      resize();
+    }
+    thumbnails();
+    markLook();
+    closet.addEventListener("click",event=>{
+      const button=event.target.closest("button");
+      if(!button)return;
+      const {set,part,id}=button.dataset;
+      setParameters({...parameters,...(set?dress(set):{[part]:id})});
+    });
+    $("#clear-look").addEventListener("click",()=>setParameters({...parameters,...dress("")}));
+    for(const mode of document.querySelectorAll("[data-mode]")) mode.addEventListener("click",()=>{
+      const body=mode.dataset.mode==="body";
+      closet.hidden=$("#clear-look").hidden=body;
+      $("#options").hidden=$("#reset").hidden=!body;
+      $("#random-button span").textContent=body?"随机体型":"随机搭配";
+      for(const b of document.querySelectorAll("[data-mode]")) b.setAttribute("aria-pressed",b===mode);
+    });
     $("#random-button").addEventListener("click", () => {
+      if(!closet.hidden){
+        const picks=Guest.DRESS_SLOTS.map(k=>[k,sets[Math.floor(Math.random()*3)]]);
+        setParameters({...parameters,...Object.fromEntries(picks)});
+        return;
+      }
       setParameters(randomCharacterParameters());
       renderPanel();
       notice("已随机调整体型和脸型。");
@@ -418,10 +498,25 @@
       const sheet=framing==="sheet", face=framing==="face";
       const gap=metrics.width*1.05;
       character.root.position.x=sheet ? -gap : 0;
+      const garments=sheet?character.garments():[];
       copies.forEach((group,i)=>{
         group.visible=sheet;
         group.position.x=i*gap;
         group.children[0].position.y=character.body.position.y;
+        while(group.children.length>garments.length+1) group.remove(group.children.at(-1));
+        garments.forEach((source,index)=>{
+          let copy=group.children[index+1];
+          if(!copy) {
+            copy=new THREE.Mesh(source.geometry,source.material);
+            copy.matrixAutoUpdate=false;
+            copy.frustumCulled=false;
+            group.add(copy);
+          }
+          copy.geometry=source.geometry;
+          if(source.matrixAutoUpdate) source.updateMatrix();
+          copy.matrix.copy(source.matrix);
+          copy.matrixWorldNeedsUpdate=true;
+        });
       });
       const margin = Math.min(0.26,Math.max(0.067,(width<=440 ? 50 : 74)/height));
       const half=face ? metrics.headExtent*1.2 : metrics.height*0.5;

@@ -1,8 +1,10 @@
 (() => {
   "use strict";
   const Guest = window.Guest;
+  const DRESS_SLOTS = Object.freeze(["hair","features","expression","outfit","shoes"]);
   const CHARACTER_DEFAULTS = Object.freeze({
     height: 1, build: 1, headSize: 1, faceShape: "round", skinColor: "#fac09b",
+    hair:"", features:"", expression:"", outfit:"", shoes:"",
   });
   const CHARACTER_RANGES = Object.freeze({
     height: [0.84, 1.18], build: [0.78, 1.28], headSize: [0.88, 1.14],
@@ -20,6 +22,7 @@
     }
     if (CHARACTER_OPTIONS.faceShape.includes(source.faceShape)) result.faceShape = source.faceShape;
     if (typeof source.skinColor === "string" && /^#[0-9a-f]{6}$/i.test(source.skinColor)) result.skinColor = source.skinColor.toLowerCase();
+    for (const slot of DRESS_SLOTS) if (["A","B","C"].includes(source[slot])) result[slot]=source[slot];
     return result;
   }
 
@@ -32,7 +35,7 @@
   const storageKey = "guest.clay-body.v1";
   const listeners = new Set();
   const source = Math.random().toString(36).slice(2);
-  let current = normalizeCharacterParameters({});
+  let current = normalizeCharacterParameters(Object.fromEntries(DRESS_SLOTS.map(k=>[k,"A"])));
   let revision = -1, writer = "";
   let channel = null, addressTimer;
   let stored = false;
@@ -134,7 +137,7 @@
   window.addEventListener("pagehide", () => { if (!stored) syncAddress(); });
 
   Object.assign(Guest, {
-    CHARACTER_DEFAULTS, CHARACTER_OPTIONS, CHARACTER_RANGES, CHARACTER_COLORS,
+    DRESS_SLOTS, CHARACTER_DEFAULTS, CHARACTER_OPTIONS, CHARACTER_RANGES, CHARACTER_COLORS,
     normalizeCharacterParameters, randomCharacterParameters, readCharacterParameters,
     getCurrentCharacter, setCurrentCharacter, onCharacterChange, characterSnapshot, receiveCharacter,
   });

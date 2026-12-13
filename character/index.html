@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>素体工作台 · Guest</title>
+    <title>角色工作台 · Guest</title>
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
     <header class="topbar">
-      <div class="title-group"><a class="brand" href="../index.html" aria-label="返回 Guest 风车岛">Guest<span>.</span></a><span class="divider"></span><h1>素体工作台</h1></div>
+      <div class="title-group"><a class="brand" href="../index.html" aria-label="返回 Guest 风车岛">Guest<span>.</span></a><span class="divider"></span><h1>角色工作台</h1></div>
       <div class="header-actions"><a id="world-link" class="world-link" href="../index.html">返回主世界</a></div>
     </header>
 
@@ -38,19 +38,32 @@
       </section>
 
       <aside class="editor" aria-label="角色外观调节">
-        <div class="panel-title"><h2>人偶素体</h2><button id="reset" type="button">恢复原型</button></div>
-        <section id="options" class="options" aria-label="素体参数"></section>
+        <div class="panel-title">
+          <div class="modes" role="group" aria-label="编辑模式">
+            <button type="button" aria-pressed="true" data-mode="dress">换装</button>
+            <button type="button" aria-pressed="false" data-mode="body">素体</button>
+          </div>
+          <button id="clear-look" type="button">卸下全部</button>
+          <button id="reset" type="button" hidden>恢复原型</button>
+        </div>
+        <section id="closet" class="options" aria-label="搭配选择">
+          <h2>整套试穿</h2>
+          <div class="looks"></div>
+          <h2>自由搭配</h2>
+          <div class="parts"></div>
+        </section>
+        <section id="options" class="options" aria-label="素体参数" hidden></section>
         <p class="editor-note">更改自动保存，并同步到主世界</p>
       </aside>
     </main>
 
     <footer class="actions">
-      <button id="random-button" class="random-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/></svg><span>随机体型</span></button>
+      <button id="random-button" class="random-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/></svg><span>随机搭配</span></button>
       <div class="animation-control" role="group" aria-label="动作预览"><span>动作预览</span><button type="button" data-motion="idle" aria-pressed="true">站立</button><button type="button" data-motion="walk" aria-pressed="false">行走</button><button type="button" data-motion="run" aria-pressed="false">奔跑</button></div>
       <button id="return-button" class="return-button" type="button">回到主世界</button>
     </footer>
     <p id="notice" class="notice" role="status" hidden></p>
-    <noscript><p class="viewer-error">请开启 JavaScript 后使用素体工作台。</p></noscript>
+    <noscript><p class="viewer-error">请开启 JavaScript 后使用角色工作台。</p></noscript>
 
     <script>
       window.addEventListener("error", event => {
@@ -66,6 +79,9 @@
     <script defer src="../src/character-parameters.js"></script>
     <script defer src="../src/art.js"></script>
     <script defer src="../src/body-surface.js"></script>
+    <script defer src="../src/wardrobe.js"></script>
+    <script defer src="../src/portraits.js"></script>
+    <script defer src="../src/garments.js"></script>
     <script defer src="../src/character.js"></script>
     <script defer src="./studio.js"></script>
   </body>

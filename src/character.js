@@ -111,6 +111,7 @@
     body.name="ClayBody";
     body.castShadow=true;
     root.add(body);
+    const wardrobe=Guest.createWardrobe(root,geometry,points,worldView,shape,bind,updateNormals);
     const rest=new Float32Array(points.length);
     const weights=new Float32Array(points.length);
     for (let i=0;i<points.length;i+=3) weights.set(bind(points[i],points[i+1]),i);
@@ -129,13 +130,19 @@
     const point=new THREE.Vector3();
     let p,metrics,gait=0,phase=0,running=0,standing=false;
 
+    const stride=()=>Math.sin(phase)*gait*(.48+running*(worldView ? .29 : .62))*p.height;
+    const knee=()=>Math.abs(Math.cos(phase))*running*gait*p.height;
     function setParameters(value) {
       const previous = p;
       p=Guest.normalizeCharacterParameters(value);
       material.color.set(p.skinColor);
       const sameShape = previous && previous.build===p.build &&
         previous.headSize===p.headSize && previous.faceShape===p.faceShape;
-      if (sameShape && previous.height===p.height) return;
+      wardrobe.fit(p);
+      if (sameShape && previous.height===p.height && previous.hair===p.hair) {
+        wardrobe.pose(gait===0 ? null : matrices,body.position.y,stride(),knee());
+        return;
+      }
       if (sameShape) {
         // Height never changes X/Z. Re-evaluate from template Y, avoiding drift.
         for (let i=1;i<points.length;i+=3) rest[i]=vertical(points[i],p);
@@ -148,9 +155,9 @@
         if (parent>=0) joints[i].position.sub(anchors[parent]);
         inverseBind[i].makeTranslation(-a.x,-a.y,-a.z);
       });
-      const height=shape(0,56,0,p,point).y;
+      const height=shape(0,p.hair?10:56,0,p,point).y;
       const headExtent=(height-676*p.height*unit)/2;
-      const headWidth=shape(174,267,0,p,point).x*2;
+      const headWidth=shape(p.hair?240:174,267,0,p,point).x*2;
       metrics={ height, headCenter:height-headExtent, headExtent, headWidth,
         width: Math.max(headWidth,shape(217,631,0,p,point).x*2) };
       standing=false;
@@ -209,11 +216,12 @@
         joints[i+5].rotation.x=stride*(0.36+running*(worldView?0.06:0.21))-bend*0.27;
       }
       deform();
+      wardrobe.pose(gait===0 ? null : matrices,body.position.y,stride(),knee());
       standing=gait===0;
     }
     setParameters(initial);
     return {
-      root, body, joints:named, setParameters, isStanding:()=>standing,
+      root, body, garments:wardrobe.meshes, joints:named, setParameters, isStanding:()=>standing,
       getParameters:()=>({...p}), getMetrics:()=>({...metrics}),
       getRestPositions:()=>rest.slice(),
       update(dt,time,speed=0) {
@@ -225,6 +233,7 @@
         pose();
       },
       dispose(){
+        wardrobe.dispose();
         geometry.dispose(); material.dispose();
         shadow.geometry.dispose(); shadow.material.map.dispose(); shadow.material.dispose();
         root.removeFromParent();
