@@ -29,77 +29,113 @@
       headSize: sample(0.9,1.12), faceShape: CHARACTER_OPTIONS.faceShape[Math.floor(Math.random()*4)] };
   }
 
-  // Both pages edit one current character. Storage remembers browser settings;
-  // the channel updates already-open pages on the same website.
   const storageKey = "guest.clay-body.v1";
   const listeners = new Set();
+  const source = Math.random().toString(36).slice(2);
   let current = normalizeCharacterParameters({});
-  let channel = null;
-  try {
-    const saved = localStorage.getItem(storageKey);
-    if (saved) current = normalizeCharacterParameters(JSON.parse(saved));
-  } catch { /* Local file and private browsing storage can be unavailable. */ }
-  try {
-    channel = new BroadcastChannel(storageKey);
-    channel.addEventListener("message", event => {
-      if (event.data?.type === "character-change") commit(event.data.parameters, false);
-    });
-  } catch { /* Direct page navigation and the world/editor link still work. */ }
+  let revision = -1, writer = "";
+  let channel = null, addressTimer;
+  let stored = false;
 
-  function rememberInAddress(parameters) {
-    if (location.protocol !== "file:") return;
-    try {
-      const url = new URL(location.href);
-      const hash = new URLSearchParams(url.hash.slice(1));
-      hash.set("character", JSON.stringify(parameters));
-      url.hash = hash.toString();
-      history.replaceState(null, "", url.href);
-    } catch { /* The navigation links also carry the current appearance. */ }
-  }
-
-  function commit(value, broadcast) {
-    const next = normalizeCharacterParameters(value);
-    const changed = JSON.stringify(next) !== JSON.stringify(current);
-    current = next;
-    try { localStorage.setItem(storageKey, JSON.stringify(current)); } catch { /* Optional browser persistence. */ }
-    rememberInAddress(current);
-    if (changed) {
-      listeners.forEach(listener => listener({ ...current }));
-      if (broadcast && channel) channel.postMessage({ type: "character-change", parameters: current });
-    }
-    return { ...current };
-  }
-
-  function readCharacterParameters() {
-    try {
-      const encoded = new URLSearchParams(location.hash.slice(1)).get("character");
-      if (encoded) commit(JSON.parse(encoded), true);
-    } catch { /* Keep the current character if the address has invalid data. */ }
-    return { ...current };
-  }
-
-  function getCurrentCharacter() {
-    return { ...current };
-  }
-
-  function setCurrentCharacter(value) {
-    return commit(value, true);
-  }
-
+  function getCurrentCharacter() { return { ...current }; }
+  function characterSnapshot() { return { ...current, revision, writer }; }
   function onCharacterChange(listener) {
     listeners.add(listener);
     return () => listeners.delete(listener);
   }
 
+  // Navigation payloads bootstrap a new document only once. A stale URL must
+  // never replace a more recent edit on reload or back/forward navigation.
+  function syncAddress() {
+    clearTimeout(addressTimer);
+    try {
+      const url = new URL(location.href);
+      const hash = new URLSearchParams(url.hash.slice(1));
+      if (stored) hash.delete("character");
+      else hash.set("character", JSON.stringify(characterSnapshot()));
+      url.hash = hash.toString();
+      if (url.href !== location.href) history.replaceState(history.state, "", url.href);
+    } catch { /* The links carry a copy even when history is unavailable. */ }
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(characterSnapshot()));
+      stored = true;
+    } catch { stored = false; }
+    if (!stored) {
+      clearTimeout(addressTimer);
+      addressTimer = setTimeout(syncAddress, 160);
+    }
+  }
+
+  // One ordering for storage events, direct window messages and fallback
+  // broadcasts. A receiver never publishes the same edit as a new one.
+  function receiveCharacter(record, fromStorage = false) {
+    if (!record || !Number.isFinite(record.height)) return;
+    const stamp = Number.isSafeInteger(record.revision) && record.revision >= 0 ? record.revision : 0;
+    const author = typeof record.writer === "string" ? record.writer : "";
+    if (stamp < revision || (stamp === revision && author <= writer)) return;
+    revision = stamp;
+    writer = author;
+    const next = normalizeCharacterParameters(record);
+    const changed = JSON.stringify(next) !== JSON.stringify(current);
+    current = next;
+    if (fromStorage) stored = true;
+    else if (location.protocol === "file:" || !stored) save();
+    if (changed) listeners.forEach(listener => listener(getCurrentCharacter()));
+  }
+
+  function readStorage() {
+    try {
+      const value = localStorage.getItem(storageKey);
+      if (value) receiveCharacter(JSON.parse(value), true);
+      stored = true;
+    } catch { /* Local storage may be unavailable. */ }
+  }
+
+  function readCharacterParameters() {
+    readStorage();
+    const encoded = new URLSearchParams(location.hash.slice(1)).get("character");
+    if (encoded) {
+      try {
+        const before = revision;
+        receiveCharacter(JSON.parse(encoded));
+        if (revision > before && stored && location.protocol !== "file:") save();
+      } catch { /* Ignore malformed links. */ }
+      syncAddress();
+    }
+    if (revision < 0) revision = 0;
+    return getCurrentCharacter();
+  }
+
+  function setCurrentCharacter(value) {
+    const next = normalizeCharacterParameters(value);
+    if (JSON.stringify(next) === JSON.stringify(current)) return getCurrentCharacter();
+    current = next;
+    revision = Math.max(Date.now(), revision + 1);
+    writer = source;
+    save();
+    listeners.forEach(listener => listener(getCurrentCharacter()));
+    if (!stored && channel) channel.postMessage(characterSnapshot());
+    return getCurrentCharacter();
+  }
+
+  try {
+    channel = new BroadcastChannel(storageKey);
+    channel.addEventListener("message", event => receiveCharacter(event.data));
+  } catch { /* Direct messages still cover an editor opened by the world. */ }
   window.addEventListener("storage", event => {
     if (event.key !== storageKey || !event.newValue) return;
-    try { commit(JSON.parse(event.newValue), false); } catch { /* Ignore invalid settings. */ }
+    try { receiveCharacter(JSON.parse(event.newValue), true); } catch { /* Ignore invalid settings. */ }
   });
+  window.addEventListener("pageshow", event => { if (event.persisted) readStorage(); });
   window.addEventListener("hashchange", readCharacterParameters);
+  window.addEventListener("pagehide", () => { if (!stored) syncAddress(); });
 
   Object.assign(Guest, {
     CHARACTER_DEFAULTS, CHARACTER_OPTIONS, CHARACTER_RANGES, CHARACTER_COLORS,
     normalizeCharacterParameters, randomCharacterParameters, readCharacterParameters,
-    getCurrentCharacter, setCurrentCharacter, onCharacterChange,
+    getCurrentCharacter, setCurrentCharacter, onCharacterChange, characterSnapshot, receiveCharacter,
   });
 })();

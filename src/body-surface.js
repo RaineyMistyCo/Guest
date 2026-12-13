@@ -94,10 +94,11 @@
 
   // Surface nets: one vertex per cell cut by the clay boundary. Every crossed
   // edge connects four neighbouring cells, including at limb junctions.
-  function extract() {
-    const step = 4, nx = 117, ny = 251, nz = 83, plane = nx*ny;
+  function extract(step) {
+    const half = Math.ceil(232/step);
+    const nx = 2*half+1, ny = Math.ceil(1000/step)+1, nz = Math.ceil(328/step)+1, plane = nx*ny;
     const field = new Float32Array(plane*nz), ids = new Uint32Array(field.length);
-    const x0 = -232, y0 = 41.5, z0 = -163.3;
+    const x0 = -half*step, y0 = 41.5, z0 = -163.3;
     for (let j=0;j<ny;j++) {
       const sample = slice(y0+j*step);
       for (let k=0;k<nz;k++) for (let i=0;i<nx;i++)
@@ -138,7 +139,8 @@
       degree[a]++; degree[b]++;
       for (let j=0;j<3;j++) { sum[3*a+j]+=points[3*b+j]; sum[3*b+j]+=points[3*a+j]; }
     }
-    for (let pass=0;pass<10;pass++) {
+    const passes = Math.max(2, Math.round(160/(step*step)));
+    for (let pass=0;pass<passes;pass++) {
       sum.fill(0); degree.fill(0);
       for (let i=0;i<faces.length;i+=6) {
         edge(faces[i],faces[i+1]); edge(faces[i+1],faces[i+2]);
@@ -154,10 +156,13 @@
     return { points, faces };
   }
 
-  let template;
-  Guest.createBodySurface = function () {
-    template ||= extract();
-    const { points, faces } = template;
+  // At lawn camera distance each sampling cell projects to roughly one pixel.
+  // Each resolution keeps its own stable vertex order across all body changes.
+  const templates = new Map();
+  Guest.createBodySurface = function (worldView = false) {
+    const step = worldView ? 9 : 4;
+    if (!templates.has(step)) templates.set(step,extract(step));
+    const { points, faces } = templates.get(step);
     // Use the Float32BufferAttribute class from the local Three.js bundle.
     const geometry = new THREE.PlaneGeometry();
     const Attribute = geometry.attributes.position.constructor;

@@ -154,40 +154,62 @@
       noticeTimeout = setTimeout(() => { element.hidden = true; }, 3200);
     }
 
+    const returnPose = new URLSearchParams(location.hash.slice(1)).get("pose");
     function updateWorldLink() {
       const target = new URL("../index.html", location.href);
-      target.hash = new URLSearchParams({ character: JSON.stringify(parameters) }).toString();
-      $("#world-link").href = target.href;
+      const hash = new URLSearchParams({ character: JSON.stringify(Guest.characterSnapshot()) });
+      if (returnPose) hash.set("pose", returnPose);
+      target.hash = hash.toString();
+      $("#world-link").href = $(".brand").href = target.href;
     }
 
-    function setParameters(value) {
-      parameters = normalizeCharacterParameters(value);
-      pendingRebuild = true;
+    // Range input updates the label immediately. Coalesce the expensive
+    // geometry, storage and window updates instead of sending every pointer event.
+    let dirty = false;
+    function flushEdit() {
+      if (!dirty) return;
+      dirty = false;
       Guest.setCurrentCharacter(parameters);
       updateWorldLink();
-
       if (worldWindow && !worldWindow.closed) {
         try {
-          worldWindow.postMessage({ type: "guest:character-change", parameters }, messageOrigin);
-        } catch { /* The current appearance is also carried by the return link. */ }
+          worldWindow.postMessage({ type:"guest:character-change", parameters:Guest.characterSnapshot() }, messageOrigin);
+        } catch { /* Navigation also carries the final edit. */ }
       }
+    }
+    function setParameters(value, defer = false) {
+      const next = normalizeCharacterParameters(value);
+      if (JSON.stringify(next) === JSON.stringify(parameters)) return;
+      parameters = next;
+      pendingRebuild = dirty = true;
+      if (!defer) flushEdit();
     }
 
     Guest.onCharacterChange(value => {
-      if (JSON.stringify(value) === JSON.stringify(parameters)) return;
+      if (dirty || JSON.stringify(value) === JSON.stringify(parameters)) return;
       parameters = value;
       pendingRebuild = true;
       updateWorldLink();
-      renderPanel();
+      // Preserve focus and pointer capture when external changes arrive.
+      for (const input of document.querySelectorAll("#options input[data-param]")) {
+        const key = input.dataset.param;
+        input.value = parameters[key];
+        const output = $("#options").querySelector('[data-output="'+key+'"]');
+        if (output) output.textContent = formatValue(key,parameters[key]);
+      }
+      for (const button of document.querySelectorAll("#options button[data-param]"))
+        button.setAttribute("aria-pressed",String(button.dataset.value === parameters[button.dataset.param]));
     });
     window.addEventListener("message", event => {
       const originMatches = event.origin === location.origin || (location.protocol === "file:" && event.origin === "null");
       if (!worldWindow || event.source !== worldWindow || !originMatches) return;
       if (event.data?.type !== "guest:character-current") return;
       connectedToWorld = true;
-      setParameters(event.data.parameters);
-      renderPanel();
+      Guest.receiveCharacter(event.data.parameters);
     });
+    $("#options").addEventListener("change",flushEdit);
+    document.addEventListener("visibilitychange",()=>{ if (document.hidden) flushEdit(); });
+    window.addEventListener("pagehide",flushEdit);
 
     function formatValue(key, value) {
       return `${Math.round(value * 100)}%`;
@@ -234,7 +256,7 @@
       if (!input) return;
       const key = input.dataset.param;
       const value = input.type === "range" ? Number(input.value) : input.value;
-      setParameters({ ...parameters, [key]: value });
+      setParameters({ ...parameters, [key]: value }, true);
       const output = $("#options").querySelector(`[data-output="${key}"]`);
       if (output) output.textContent = formatValue(key, parameters[key]);
       $("#options").querySelectorAll(`button[data-param="${key}"]`).forEach(button => button.setAttribute("aria-pressed", String(button.dataset.value === parameters[key])));
@@ -285,7 +307,8 @@
 
     function returnToWorld(event) {
       event?.preventDefault();
-      setParameters(parameters);
+      flushEdit();
+      updateWorldLink();
       if (connectedToWorld && worldWindow && !worldWindow.closed) {
         worldWindow.focus();
         window.close();
@@ -294,7 +317,8 @@
       }
     }
     $("#return-button").addEventListener("click", returnToWorld);
-    $("#world-link").addEventListener("click", event => {
+    for (const link of [$("#world-link"),$(".brand")]) link.addEventListener("click", event => {
+      flushEdit();
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       returnToWorld(event);
     });
@@ -370,7 +394,7 @@
     renderPanel();
     updateWorldLink();
     if (worldWindow && !worldWindow.closed) {
-      try { worldWindow.postMessage({ type: "guest:character-ready" }, messageOrigin); } catch { /* Standalone editor. */ }
+      try { worldWindow.postMessage({ type: "guest:character-ready", parameters: Guest.characterSnapshot() }, messageOrigin); } catch { /* Standalone editor. */ }
     }
     let last = performance.now();
     let elapsed = 0;
@@ -384,6 +408,7 @@
       if (!pendingRebuild && motion==="idle" && character.isStanding() && viewKey===key) return;
       viewKey=key;
       if (pendingRebuild) {
+        flushEdit();
         character.setParameters(parameters);
         metrics = character.getMetrics();
         pendingRebuild = false;
@@ -398,7 +423,7 @@
         group.position.x=i*gap;
         group.children[0].position.y=character.body.position.y;
       });
-      const margin = sheet || width<=670 ? Math.min(0.26,(width<=670?48:66)/height) : 0.067;
+      const margin = Math.min(0.26,Math.max(0.067,(width<=440 ? 50 : 74)/height));
       const half=face ? metrics.headExtent*1.2 : metrics.height*0.5;
       const span=face ? metrics.headWidth : sheet ? 2*gap+metrics.width : metrics.width;
       halfHeight=Math.max(half/(1-2*margin),span*0.54*height/width)/zoom;

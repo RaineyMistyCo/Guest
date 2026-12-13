@@ -6,11 +6,11 @@ const { PALETTE } = Guest;
 
 function createRenderer(container) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.domElement.setAttribute("aria-label", "可自由探索的三维草地");
   container.append(renderer.domElement);
@@ -45,7 +45,10 @@ function createRenderer(container) {
     renderer,
     scene,
     resize(width, height) {
+      const budget = Math.sqrt(2100000 / Math.max(1,width*height));
+      renderer.setPixelRatio(Math.min(devicePixelRatio || 1,1.25,Math.max(0.75,budget)));
       renderer.setSize(width, height, false);
+      renderer.shadowMap.needsUpdate=true;
     },
   };
 }

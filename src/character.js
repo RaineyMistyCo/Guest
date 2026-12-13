@@ -19,12 +19,17 @@
 
   // Shared mapping for both the rest surface and joint centres. Height extends
   // the body below the jaw independently of head size. Feet stay at local Y=0.
+  function vertical(y,p) {
+    if (y>=384) return (1026-y)*p.height*unit;
+    const ratio = p.faceShape==="oval" ? 1.10 : p.faceShape==="wide" ? 0.93 : p.faceShape==="softSquare" ? 0.978 : 1;
+    const headY = 676*p.height+(350-y)*p.headSize*ratio;
+    return mix((1026-y)*p.height,headY,1-smooth(346,384,y))*unit;
+  }
   function shape(x,y,z,p,out) {
     const head = 1-smooth(346,384,y);
     const jaw = smooth(168,309,y), cheek = smooth(149,245,y)*(1-smooth(290,348,y));
     const oval=p.faceShape==="oval", wide=p.faceShape==="wide", square=p.faceShape==="softSquare";
     const faceWidth = oval ? 0.94-0.095*jaw : wide ? 1.095+0.035*cheek : square ? 1+0.115*jaw : 1;
-    const faceHeight = oval ? 1.10 : wide ? 0.93 : square ? 0.978 : 1;
     const fat = p.build-1;
     // Keep waist fullness local to the torso, clear of the forearms.
     const reach = 63 + Math.max(0,y-460)*0.4;
@@ -33,12 +38,10 @@
     const amount = 0.64+0.47*waist-0.32*smooth(750,960,y);
     const width = 1 + fat*amount;
     const depth = 1 + fat*(amount+0.18);
-    const h = (1026-y)*p.height;
-    const headY = 676*p.height+(350-y)*p.headSize*faceHeight;
     const squared = square ? 0.10*cheek : 0;
     const sx = faceWidth*(1+squared*Math.min(1,(z/130)**2));
     const sz = 1+squared*Math.min(1,(x/135)**2);
-    out.set(x*mix(width,p.headSize*sx,head)*unit, mix(h,headY,head)*unit,
+    out.set(x*mix(width,p.headSize*sx,head)*unit, vertical(y,p),
       z*mix(depth,p.headSize*sz,head)*unit);
     return out;
   }
@@ -69,12 +72,40 @@
     return [side+4,side+5,smooth(914,979,y)];
   }
 
-  function createCharacter(scene,initial={}) {
+  // Positions share an indexed surface. Accumulate area-weighted normals
+  // directly in the dynamic attribute instead of repeated attribute lookups.
+  function updateNormals(geometry) {
+    const {position,normal}=geometry.attributes;
+    if (!normal) {
+      geometry.computeVertexNormals();
+      geometry.attributes.normal.setUsage(THREE.DynamicDrawUsage);
+      return;
+    }
+    const points=position.array, ids=geometry.index.array, n=normal.array;
+    n.fill(0);
+    for (let i=0;i<ids.length;i+=3) {
+      const a=3*ids[i], b=3*ids[i+1], c=3*ids[i+2];
+      const ux=points[b]-points[a], uy=points[b+1]-points[a+1], uz=points[b+2]-points[a+2];
+      const vx=points[c]-points[a], vy=points[c+1]-points[a+1], vz=points[c+2]-points[a+2];
+      const x=uy*vz-uz*vy, y=uz*vx-ux*vz, z=ux*vy-uy*vx;
+      n[a]+=x; n[a+1]+=y; n[a+2]+=z;
+      n[b]+=x; n[b+1]+=y; n[b+2]+=z;
+      n[c]+=x; n[c+1]+=y; n[c+2]+=z;
+    }
+    for (let i=0;i<n.length;i+=3) {
+      const x=n[i], y=n[i+1], z=n[i+2];
+      const scale=1/(Math.sqrt(x*x+y*y+z*z)||1);
+      n[i]=x*scale; n[i+1]=y*scale; n[i+2]=z*scale;
+    }
+    normal.needsUpdate=true;
+  }
+
+  function createCharacter(scene,initial={}, {worldView=false}={}) {
     const root = new THREE.Group();
     root.name="resident";
     scene.add(root);
     const shadow=Guest.contactShadow(root,0.50,0.24);
-    const { geometry,points }=Guest.createBodySurface();
+    const { geometry,points }=Guest.createBodySurface(worldView);
     const material=new THREE.MeshStandardMaterial({ vertexColors:true, roughness:0.88 });
     const body = new THREE.Mesh(geometry,material);
     body.name="ClayBody";
@@ -99,9 +130,18 @@
     let p,metrics,gait=0,phase=0,running=0,standing=false;
 
     function setParameters(value) {
+      const previous = p;
       p=Guest.normalizeCharacterParameters(value);
       material.color.set(p.skinColor);
-      for (let i=0;i<points.length;i+=3) shape(points[i],points[i+1],points[i+2],p,point).toArray(rest,i);
+      const sameShape = previous && previous.build===p.build &&
+        previous.headSize===p.headSize && previous.faceShape===p.faceShape;
+      if (sameShape && previous.height===p.height) return;
+      if (sameShape) {
+        // Height never changes X/Z. Re-evaluate from template Y, avoiding drift.
+        for (let i=1;i<points.length;i+=3) rest[i]=vertical(points[i],p);
+      } else {
+        for (let i=0;i<points.length;i+=3) shape(points[i],points[i+1],points[i+2],p,point).toArray(rest,i);
+      }
       layout.forEach(([,parent,x,y,z],i)=>{
         const a=shape(x,y,z,p,anchors[i]);
         joints[i].position.copy(a);
@@ -122,10 +162,18 @@
     // CPU skinning keeps geometry readable for picking and future fitted layers.
     // Joint matrices are evaluated in model space, independent of world yaw.
     function deform() {
+      const position=geometry.attributes.position;
+      shadow.scale.set(1+(p.build-1)*0.5,0.62,1);
+      if (gait===0) {
+        position.array.set(rest);
+        position.needsUpdate=true;
+        body.position.y=0;
+        updateNormals(geometry);
+        return;
+      }
       root.updateWorldMatrix(true,true);
       inverseRoot.copy(root.matrixWorld).invert();
       joints.forEach((joint,i)=>matrices[i].multiplyMatrices(inverseRoot,joint.matrixWorld).multiply(inverseBind[i]));
-      const position=geometry.attributes.position;
       const output=position.array;
       let floor=Infinity;
       for (let i=0;i<rest.length;i+=3) {
@@ -139,8 +187,7 @@
       body.position.y=lift;
       named.Hips.position.y+=lift;
       position.needsUpdate=true;
-      geometry.computeVertexNormals();
-      shadow.scale.set(1+(p.build-1)*0.5,0.62,1);
+      updateNormals(geometry);
     }
     function pose() {
       const swing=Math.sin(phase)*gait;
