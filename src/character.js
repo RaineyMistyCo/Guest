@@ -88,7 +88,6 @@
     root.add(body);
     const fullIndex=geometry.index.array;
     const bindNormals=new Float32Array(points.length);
-    const wardrobe=Guest.createWardrobe(root,geometry,points,worldView,shape,bind,updateNormals);
     const rest=new Float32Array(points.length);
     const weights=new Float32Array(points.length);
     for (let i=0;i<points.length;i+=3) weights.set(bind(points[i],points[i+1]),i);
@@ -108,17 +107,13 @@
     const motion=Guest.createCharacterMotion();
     let p,metrics,gait=0,phase=0,running=0,standing=false;
 
-    const stride=()=>Math.sin(phase)*gait*(.48+running*(worldView ? .29 : .62))*p.height;
-    const knee=()=>Math.abs(Math.cos(phase))*running*gait*p.height;
     function setParameters(value) {
       const previous = p;
       p=Guest.normalizeCharacterParameters(value);
       material.color.set(p.skinColor);
       const changed=k=>!previous || p[k]!==previous[k];
       const headChange=headKeys.some(changed),bodyChange=bodyKeys.some(changed);
-      wardrobe.fit(p);
-      if (!headChange && !bodyChange && !changed("hair") && !changed("fringe") && !changed("hairVolume")) {
-        wardrobe.pose(gait===0 && !motion.state.active ? null : matrices,body.position.y,stride(),knee(),motion.state);
+      if (!headChange && !bodyChange) {
         return;
       }
       const onlyLength=previous && !headChange &&
@@ -137,8 +132,6 @@
           shape(points[i],y,points[i+2],p,point).toArray(rest,i);
         }
       }
-      // The draw mask is independent of skin shading. Cache the complete
-      // bind surface, including parts currently inside a garment.
       if(headChange || bodyChange) {
         geometry.attributes.position.array.set(rest);
         updateNormals(geometry,fullIndex);
@@ -150,11 +143,10 @@
         if (parent>=0) joints[i].position.sub(anchors[parent]);
         inverseBind[i].makeTranslation(-a.x,-a.y,-a.z);
       });
-      const coiffed=p.hair||p.fringe;
-      const height=shape(0,coiffed?5:56,0,p,point,coiffed?"hair":"skin").y;
+      const height=shape(0,56,0,p,point).y;
       const headExtent=(height-(676*p.height+83*(p.neck-1))*unit)/2;
-      const headWidth=Math.max(shape(coiffed?248:174,267,0,p,point,coiffed?"hair":"skin").x*2,
-        unit*p.headSize*p.headDepth*(p.hair==="B"?476:p.hair?392:304));
+      const headWidth=Math.max(shape(174,267,0,p,point).x*2,
+        unit*p.headSize*p.headDepth*304);
       metrics={ height, headCenter:height-headExtent, headExtent, headWidth,
         width: Math.max(headWidth,shape(230,631,0,p,point).x*2) };
       standing=false;
@@ -210,8 +202,7 @@
         const i=sign===1?5:11;
         const stride=swing*sign, recovery=Math.max(0,Math.cos(phase)*sign)*gait;
         const bend=0.08*gait+recovery*(0.48+running*(worldView?0.48:0.71));
-        const skirt=p.bottom==="A"||p.bottom==="B";
-        const room=skirt ? .088+.069*running : .16;
+        const room=.16;
         joints[i].rotation.set(stride*(0.42+0.33*running),0,-sign*room*gait);
         joints[i+1].rotation.x=-gait*(0.18+running*0.66)-Math.max(0,stride)*0.12;
         joints[i+2].rotation.x=0.06*stride;
@@ -221,12 +212,11 @@
       }
       motion.apply(named,joints,gait);
       deform();
-      wardrobe.pose(gait===0 && !motion.state.active ? null : matrices,body.position.y,stride(),knee(),motion.state);
       standing=gait===0;
     }
     setParameters(initial);
     return {
-      root, body, garments:wardrobe.meshes, joints:named, setParameters, isStanding:()=>standing,
+      root, body, joints:named, setParameters, isStanding:()=>standing,
       getParameters:()=>({...p}), getMetrics:()=>({...metrics}),
       getRestPositions:()=>rest.slice(),
       update(dt,time,speed=0,reduced=false,action="idle") {
@@ -236,11 +226,10 @@
         if (speed===0 && gait<0.001) gait=0;
         running=THREE.MathUtils.damp(running,smooth(2.2,4.1,speed),12,dt);
         phase+=dt*(7.4+running*3.5)*Math.min(speed/2.15,1.12);
-        motion.sample(dt,mode,gait,phase,running,root.rotation.y,p);
+        motion.sample(dt,mode,gait);
         pose();
       },
       dispose(){
-        wardrobe.dispose();
         geometry.dispose(); material.dispose();
         shadow.geometry.dispose(); shadow.material.map.dispose(); shadow.material.dispose();
         root.removeFromParent();

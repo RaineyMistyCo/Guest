@@ -41,37 +41,29 @@
       <aside class="editor" aria-label="角色外观调节">
         <div class="panel-title">
           <div class="modes" role="group" aria-label="编辑模式">
-            <button type="button" aria-pressed="true" data-mode="dress">换装</button>
-            <button type="button" aria-pressed="false" data-mode="body">素体</button>
+            <button type="button" aria-pressed="true" data-mode="body">素体</button>
             <button type="button" aria-pressed="false" data-mode="head">头型</button>
-            <button type="button" aria-pressed="false" data-mode="eyes">五官</button>
           </div>
-          <button id="clear-look" type="button">卸下全部</button>
-          <button id="reset" type="button" hidden>重置本页</button>
+          <button id="reset" type="button">重置本页</button>
         </div>
-        <section id="closet" class="options" aria-label="搭配选择">
-          <h2>整套试穿</h2>
-          <div class="looks"></div>
+        <template id="presets">
           <div class="proportion" role="group" aria-label="身材比例">
               <strong>比例</strong>
               <button data-size="petite" type="button">软萌</button>
               <button data-size="classic" type="button">经典</button>
               <button data-size="tall" type="button">修长</button>
             </div>
-            <div class="categories" role="group" aria-label="部件类别"></div>
-          <div class="parts"></div>
-        </section>
-        <div class="edit-tools" hidden>
+        </template>
+        <div class="edit-tools">
           <div class="sub-tabs" role="group" aria-label="调节区域"></div>
-          <button type="button" id="isolate" aria-pressed="false">隐藏服装</button>
         </div>
-        <section id="options" class="options" aria-label="造型参数" hidden></section>
+        <section id="options" class="options" aria-label="造型参数"></section>
         <p class="editor-note">更改自动保存，并同步到主世界</p>
       </aside>
     </main>
 
     <footer class="actions">
-      <button id="random-button" class="random-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/></svg><span>随机搭配</span></button>
+      <button id="random-button" class="random-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/></svg><span>随机体型</span></button>
       <div class="animation-control" role="group" aria-label="动作预览">
         <button type="button" data-motion="still" aria-pressed="false">定姿</button>
         <button type="button" data-motion="idle" aria-pressed="true">自然</button>
@@ -101,9 +93,6 @@
     <script defer src="../src/body-surface.js"></script>
     <script defer src="../src/fitting.js"></script>
     <script defer src="../src/motion.js"></script>
-    <script defer src="../src/wardrobe.js"></script>
-    <script defer src="../src/portraits.js"></script>
-    <script defer src="../src/garments.js"></script>
     <script defer src="../src/character.js"></script>
     <script defer src="./lighting.js"></script>
     <script defer src="./studio.js"></script>

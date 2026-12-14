@@ -5,23 +5,18 @@
   const {sin,cos,abs}=Math;
   const ease=(dt,hz)=>1-Math.exp(-dt*hz);
 
-  // A performance belongs to the skeleton, never to a particular outfit.
-  // Only locomotion is driven by distance. Breathing, gaze and the delayed
-  // response of loose ends continue independently when a step ends.
   Guest.createCharacterMotion=()=>{
     const state={active:false,glance:0,blink:0,breath:0,lean:0,look:0,nod:0,tilt:0,
-      wave:0,hand:0,wind:0,trail:0,skirt:0};
-    let time=0,gesture=0,lastMode="",velocity=0,previousYaw=0;
-    function sample(dt,mode,gait,phase,running,yaw,p) {
+      wave:0,hand:0};
+    let time=0,gesture=0,lastMode="";
+    function sample(dt,mode,gait) {
       if(mode!==lastMode) {
-        gesture=0;lastMode=mode;previousYaw=yaw;
+        gesture=0;lastMode=mode;
       }
       if(mode==="still" || mode==="portrait") {
         for(const k of Object.keys(state)) state[k]=0;
         state.active=mode==="portrait";
-        if(state.active) Object.assign(state,{portrait:1,look:-.248,nod:0,tilt:0,lean:0,wind:-.32*p.hairFlow,skirt:-.57});
-        velocity=0;
-        previousYaw=yaw;
+        if(state.active) Object.assign(state,{portrait:1,look:-.248,nod:0,tilt:0,lean:0});
         return;
       }
       dt=Math.min(.06,Math.max(0,dt));
@@ -48,16 +43,6 @@
       const tick=(t+.7)%8.1;
       const blink=at=>1-ramp(.022,.146,abs(tick-at));
       s.blink=Math.max(blink(2.55),blink(6.36),blink(6.73)*.84);
-      const delta=yaw-previousYaw;
-      previousYaw=yaw;
-      const rotation=Math.max(-1,Math.min(1,Math.atan2(sin(delta),cos(delta))*4));
-      const target=(.25*sin(t*1.6)+.13*sin(t*2.37)+.83*gait*sin(phase)+.8*s.look-rotation*2)*p.hairFlow;
-      velocity+=((target-s.wind)*82-velocity*11)*dt;
-      s.wind+=velocity*dt;
-      s.trail+=((gait*(.42+running*.66)+.1*breath)*p.hairFlow-s.trail)*ease(dt,6);
-      s.skirt+=((sin(phase)*gait*.72+.25*sin(t*1.12)*rest)-s.skirt)*ease(dt,7);
-      s.wind=Math.max(-1.6,Math.min(1.6,s.wind));
-      if(!p.hairFlow) s.wind=s.trail=velocity=0;
     }
     function apply(named,joints,gait) {
       const s=state;

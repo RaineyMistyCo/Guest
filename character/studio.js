@@ -25,21 +25,12 @@
   function start() {
     let parameters = readCharacterParameters();
     let skeleton = false;
-    let motion = "idle", editor="dress", section=0, isolated=false;
+    let motion = "idle", editor="body", section=0;
     const groups=Guest.SCULPT_GROUPS;
     const pages={
       body:[["比例",groups.body.slice(0,4)],["曲线",groups.body.slice(4,9)],["细节",groups.body.slice(9)],["肤色",[]]],
-      head:[["脸型",groups.head.slice(0,3)],["轮廓",groups.head.slice(3,6)],["头发",groups.head.slice(6)]],
-      eyes:[["眉眼",groups.eyes.slice(0,-4)],["眼神",groups.eyes.slice(-4)],["鼻唇",groups.mouth]]
+      head:[["脸型",groups.head.slice(0,3)],["轮廓",groups.head.slice(3,6)]],
     };
-    function preview(){
-      if(!isolated) return parameters;
-      const copy={...parameters};
-      for(const [key,[group]] of Object.entries(Guest.CATALOG)){
-        if(editor==="body"?["衣服","配件"].includes(group):group==="发型")copy[key]="";
-      }
-      return copy;
-    }
     let framing = "show";
     let pendingRebuild = false;
     let contextLost = false;
@@ -186,7 +177,7 @@
       const next = normalizeCharacterParameters(value);
       if (JSON.stringify(next) === JSON.stringify(parameters)) return;
       parameters = next;
-      markLook();
+      markSize();
       pendingRebuild = dirty = true;
       if (!defer) flushEdit();
     }
@@ -194,7 +185,7 @@
     Guest.onCharacterChange(value => {
       if (dirty || JSON.stringify(value) === JSON.stringify(parameters)) return;
       parameters = value;
-      markLook();
+      markSize();
       pendingRebuild = true;
       updateWorldLink();
       // Preserve focus and pointer capture when external changes arrive.
@@ -254,40 +245,21 @@
     }
 
     function renderPanel(){
-      if(editor==="dress") return;
       const [,fields]=pages[editor][section];
       $(".sub-tabs").innerHTML=pages[editor].map(([label],i)=>
         '<button type="button" data-section="'+i+'" aria-pressed="'+(i===section)+'">'+label+'</button>'
       ).join("");
-      const isolate=$("#isolate");
-      isolate.hidden=editor==="head" && section===2;
-      isolate.textContent=(isolated?"显示":"隐藏")+(editor==="body"?"服装":"头发");
-      isolate.setAttribute("aria-pressed",isolated);
       const lead=editor==="head" && section===0?choices("脸型","faceShape","face"):
         editor==="body" && section===3?colors("黏土颜色","skinColor","skin"):"";
-      let hint="";
-      if(editor==="eyes" || (editor==="head" && section===2)){
-        const needs=editor==="head"?["hair","fringe"]:section===2?["nose","expression"]:["features","brows"];
-        hint=needs.map(k=>'<button type="button" data-add="'+k+'" '+(parameters[k]?"hidden":"")+'>装上'+parts[k][0]+'预览</button>').join("");
-      }
-      $("#options").innerHTML=lead+hint+fields.map(([k,name,lo,hi,a,b])=>range(name,k,lo,hi,.01,a,b)).join("");
+      $("#options").innerHTML=(editor==="body" && section===0 ? $("#presets").innerHTML : "")+lead+fields.map(([k,name,lo,hi,a,b])=>range(name,k,lo,hi,.01,a,b)).join("");
+      markSize();
       $("#options").scrollTop=0;
     }
     $(".sub-tabs").addEventListener("click",event=>{
       const b=event.target.closest("[data-section]");
       if(!b)return;
       section=Number(b.dataset.section);
-      if(editor==="head" && section===2){isolated=false;pendingRebuild=true;}
       renderPanel();
-    });
-    $("#isolate").addEventListener("click",()=>{
-      isolated=!isolated;
-      pendingRebuild=true;
-      renderPanel();
-    });
-    $("#options").addEventListener("click",event=>{
-      const b=event.target.closest("[data-add]");
-      if(b)setParameters({...parameters,[b.dataset.add]:"A"});
     });
     $("#options").addEventListener("input", event => {
       const input = event.target.closest("input[data-param]");
@@ -309,107 +281,33 @@
       if (input) input.value = parameters[key];
     });
 
-    const sets=["A","B","C"];
-    const titles=["林间物语","花瓷舞会","柔雾日常"];
-    const parts=Object.fromEntries(Object.entries(Guest.CATALOG).map(([k,v])=>[k,v.slice(1,5)]));
-    const dress=Guest.suit;
-    function category(label){
-      for(const row of document.querySelectorAll(".part"))row.hidden=row.dataset.group!==label;
-      for(const b of document.querySelectorAll("[data-category]"))b.setAttribute("aria-pressed",b.dataset.category===label);
-    }
-    for(const label of new Set(Object.values(Guest.CATALOG).map(v=>v[0]))){
-      const tab=document.createElement("button");
-      tab.type="button"; tab.dataset.category=label;tab.textContent=label;
-      $(".categories").append(tab);
-    }
-    const closet=$("#closet");
-    $(".looks").innerHTML=sets.map((id,i)=>
-      '<button class="look" type="button" data-set="'+id+'" aria-label="'+id+' '+titles[i]+'"><canvas width="220" height="250" aria-hidden="true"></canvas><span><b>'+id+'</b>'+titles[i]+'</span></button>'
-    ).join("");
-    for(const [key,[name,...items]] of Object.entries(parts)) {
-      const row=document.createElement("div");
-      row.className="part";
-      row.role="group";
-      row.dataset.group=Guest.CATALOG[key][0];
-      row.setAttribute("aria-label",name);
-      row.innerHTML='<strong>'+name+'</strong>'+[...sets,""].map((id,i)=>{
-        const label=id ? items[i] : "无";
-        return '<button type="button" data-part="'+key+'" data-id="'+id+'" aria-label="'+name+' · '+label+'">'+label+'</button>';
-      }).join("");
-      $(".parts").append(row);
-    }
-    category("发型");
-    function markLook(){
-      for(const b of closet.querySelectorAll("[data-size]"))
-        b.setAttribute("aria-pressed",Object.entries(Guest.proportions[b.dataset.size]).every(([k,v])=>parameters[k]===v));
-      for(const b of document.querySelectorAll("[data-add]")) b.hidden=!!parameters[b.dataset.add];
-      for(const b of closet.querySelectorAll("[data-set]"))
-        b.setAttribute("aria-pressed",Guest.DRESS_SLOTS.every(k=>parameters[k]===dress(b.dataset.set)[k]));
-      for(const b of closet.querySelectorAll("[data-part]"))
-        b.setAttribute("aria-pressed",parameters[b.dataset.part]===b.dataset.id);
-      $("#clear-look").disabled=Guest.DRESS_SLOTS.every(k=>!parameters[k]);
-    }
-    // Capture a thumbnail per preset once with the same meshes and lights.
-    // No extra WebGL context, continuous rendering or external assets.
-    function thumbnails(){
-      const portrait=new THREE.OrthographicCamera(-.607,.607,.69,-.69,.1,20);
-      portrait.position.set(0,1.69,5);
-      const model=createCharacter(scene,dress("A"),{worldView:true});
-      character.root.visible=false;
-      for(const copy of copies) copy.visible=false;
-      for(const contact of contacts) contact.visible=false;
-      renderer.setSize(220,250,false);
-      sets.forEach((id,i)=>{
-        model.setParameters(dress(id));
-        model.root.rotation.y=[.33,.55,-.38][i];
-        renderer.setClearColor(["#e9e8d9","#f4e0da","#ece3e7"][i]);
-        renderer.render(scene,portrait);
-        const preview=closet.querySelectorAll("canvas")[i];
-        preview.getContext("2d").drawImage(canvas,0,0,220,250);
-      });
-      model.dispose();
-      character.root.visible=true;
-      renderer.setClearColor("#eee3e0",1);
-      resize();
-    }
-    thumbnails();
-    markLook();
-    closet.addEventListener("click",event=>{
-      const button=event.target.closest("button");
+    $("#options").addEventListener("click", event=>{
+      const button=event.target.closest("[data-size]");
       if(!button)return;
-      const {set,part,id,size}=button.dataset;
-      if(button.dataset.category)return category(button.dataset.category);
-      if(size)return setParameters({...parameters,...Guest.proportions[size]});
-      if(!set&&!part)return;
-      setParameters({...parameters,...(set?dress(set):{[part]:id})});
+      setParameters({...parameters,...Guest.proportions[button.dataset.size]});
+      renderPanel();
     });
-    $("#clear-look").addEventListener("click",()=>setParameters({...parameters,...dress("")}));
+    function markSize(){
+      for(const b of document.querySelectorAll("[data-size]"))
+        b.setAttribute("aria-pressed",Object.entries(Guest.proportions[b.dataset.size]).every(([k,v])=>parameters[k]===v));
+    }
     for(const mode of document.querySelectorAll("[data-mode]")) mode.addEventListener("click",()=>{
       if(mode.dataset.mode===editor)return;
-      editor=mode.dataset.mode; section=0;isolated=false;
-      const editing=editor!=="dress";
-      closet.hidden=$("#clear-look").hidden=editing;
-      $("#options").hidden=$("#reset").hidden=$(".edit-tools").hidden=!editing;
-      $("#random-button span").textContent=({body:"随机体型",head:"随机头型",eyes:"随机五官",dress:"随机搭配"})[editor];
+      editor=mode.dataset.mode; section=0;
+      $("#random-button span").textContent=({body:"随机体型",head:"随机头型"})[editor];
       if(framing!=="sheet"){
-        selectFrame(editor==="eyes"||editor==="head"?"face":"body");
-        if(editor==="eyes")selectAngle(0);
+        selectFrame(editor==="head"?"face":"body");
       }
       renderPanel();
       pendingRebuild=true;
       for(const b of document.querySelectorAll("[data-mode]")) b.setAttribute("aria-pressed",b===mode);
     });
     $("#random-button").addEventListener("click", () => {
-      if(!closet.hidden){
-        const picks=Guest.DRESS_SLOTS.map(k=>[k,sets[Math.floor(Math.random()*3)]]);
-        setParameters({...parameters,...Object.fromEntries(picks)});
-        return;
-      }
       if(editor==="body"){
         const random=randomCharacterParameters();
         setParameters({...parameters,...Object.fromEntries(groups.body.map(([k])=>[k,random[k]]))});
       } else {
-        const fields=editor==="head"?groups.head:[...groups.eyes,...groups.mouth];
+        const fields=groups.head;
         const patch=Object.fromEntries(fields.map(([k,,lo,hi])=>[k,Math.round((lo+(hi-lo)*(.14+.72*Math.random()))*100)/100]));
         if(editor==="head") patch.faceShape=Guest.CHARACTER_OPTIONS.faceShape[Math.floor(Math.random()*4)];
         setParameters({...parameters,...patch});
@@ -595,7 +493,7 @@
       viewKey=key;
       if (pendingRebuild) {
         flushEdit();
-        character.setParameters(preview());
+        character.setParameters(parameters);
         metrics = character.getMetrics();
         pendingRebuild = false;
       }
@@ -605,26 +503,10 @@
       const spanWidth=metrics.width*(motion==="wave"?1.31:motion==="run"?1.55:1);
       const gap=spanWidth*1.05;
       character.root.position.x=sheet ? -gap : 0;
-      const garments=sheet?character.garments():[];
       copies.forEach((group,i)=>{
         group.visible=sheet;
         group.position.x=i*gap;
         group.children[0].position.y=character.body.position.y;
-        while(group.children.length>garments.length+1) group.remove(group.children.at(-1));
-        garments.forEach((source,index)=>{
-          let copy=group.children[index+1];
-          if(!copy) {
-            copy=new THREE.Mesh(source.geometry,source.material);
-            copy.matrixAutoUpdate=false;
-            copy.frustumCulled=false;
-            group.add(copy);
-          }
-          copy.geometry=source.geometry;
-          copy.material=source.material;
-          if(source.matrixAutoUpdate) source.updateMatrix();
-          copy.matrix.copy(source.matrix);
-          copy.matrixWorldNeedsUpdate=true;
-        });
       });
       const margin = Math.min(0.26,Math.max(0.067,(width<=440 ? 50 : 74)/height));
       const half=face ? metrics.headExtent*1.2 : metrics.height*0.5;
