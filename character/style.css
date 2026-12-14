@@ -231,3 +231,22 @@ h1 { font-size: 16px; font-weight: 500; letter-spacing: 2px; margin: 0; }
   .animation-control button { flex:1; padding:6px 4px; }
   .random-button, .return-button { padding:7px 12px; }
 }
+
+#closet .looks { margin-bottom:16px; }
+.proportion,.categories { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; align-items:center; }
+.proportion { grid-template-columns:38px repeat(3,1fr); border-bottom:1px solid var(--line); padding-bottom:14px; }
+.proportion strong { font-size:13px; font-weight:500; }
+.proportion button,.categories button { font-size:13px; padding:8px 0; color:#617260; background:transparent; border-radius:10px; }
+.proportion button { background:#f6f1ea; color:#856346; }
+.proportion button[aria-pressed=true] { background:#f2e4d5; color:#754730; box-shadow:inset 0 0 0 1px #d6b596; }
+.categories { margin:12px 0; background:#f3f3eb; border-radius:12px; padding:4px; }
+.categories button[aria-pressed=true] { background:#fffefa; box-shadow:0 1px 4px #53502f20; color:#38573e; font-weight:600; }
+.part[hidden] { display:none; }
+@media(max-width:490px){
+  .framing button { padding-inline:7px; }
+  .sub-tabs {gap:2px}
+  .sub-tabs button {padding:6px 8px}
+}
+#save-photo {background:transparent;color:#526650;font-size:13px; padding:8px 12px; border-radius:10px; border:1px solid #d6d9cd}
+#save-photo:hover {background:#e8eee2}
+@media(max-width:580px) { .header-actions {gap:6px} #save-photo {font-size:12px;padding:5px 8px} }

@@ -19,7 +19,7 @@
 
   const {shape,skinHeight}=Guest.fitModel;
   const bodyKeys=Guest.SCULPT_GROUPS.body.map(([key])=>key);
-  const headKeys=["faceShape","headSize","headWidth","headDepth","cheeks","jaw","chin"];
+  const headKeys=["neck","faceShape","headSize","headWidth","headDepth","cheeks","jaw","chin"];
 
   // Two neighbouring transforms per vertex. The shoulder/hip transitions
   // fade into the trunk before the elbow and knee rotations begin.
@@ -117,7 +117,7 @@
       const changed=k=>!previous || p[k]!==previous[k];
       const headChange=headKeys.some(changed),bodyChange=bodyKeys.some(changed);
       wardrobe.fit(p);
-      if (!headChange && !bodyChange && !changed("hair") && !changed("hairVolume")) {
+      if (!headChange && !bodyChange && !changed("hair") && !changed("fringe") && !changed("hairVolume")) {
         wardrobe.pose(gait===0 && !motion.state.active ? null : matrices,body.position.y,stride(),knee(),motion.state);
         return;
       }
@@ -150,9 +150,10 @@
         if (parent>=0) joints[i].position.sub(anchors[parent]);
         inverseBind[i].makeTranslation(-a.x,-a.y,-a.z);
       });
-      const height=shape(0,p.hair?5:56,0,p,point,p.hair?"hair":"skin").y;
-      const headExtent=(height-676*p.height*unit)/2;
-      const headWidth=Math.max(shape(p.hair?248:174,267,0,p,point,p.hair?"hair":"skin").x*2,
+      const coiffed=p.hair||p.fringe;
+      const height=shape(0,coiffed?5:56,0,p,point,coiffed?"hair":"skin").y;
+      const headExtent=(height-(676*p.height+83*(p.neck-1))*unit)/2;
+      const headWidth=Math.max(shape(coiffed?248:174,267,0,p,point,coiffed?"hair":"skin").x*2,
         unit*p.headSize*p.headDepth*(p.hair==="B"?476:p.hair?392:304));
       metrics={ height, headCenter:height-headExtent, headExtent, headWidth,
         width: Math.max(headWidth,shape(230,631,0,p,point).x*2) };
@@ -209,14 +210,14 @@
         const i=sign===1?5:11;
         const stride=swing*sign, recovery=Math.max(0,Math.cos(phase)*sign)*gait;
         const bend=0.08*gait+recovery*(0.48+running*(worldView?0.48:0.71));
-        const skirt=p.outfit==="A"||p.outfit==="B";
+        const skirt=p.bottom==="A"||p.bottom==="B";
         const room=skirt ? .088+.069*running : .16;
         joints[i].rotation.set(stride*(0.42+0.33*running),0,-sign*room*gait);
         joints[i+1].rotation.x=-gait*(0.18+running*0.66)-Math.max(0,stride)*0.12;
         joints[i+2].rotation.x=0.06*stride;
         joints[i+3].rotation.set(-stride*(0.46+running*(worldView?0.08:0.29))-bend*0.5,0,-sign*0.063*gait);
         joints[i+4].rotation.x=bend;
-        joints[i+5].rotation.x=stride*(0.36+running*(worldView?0.06:0.21))-bend*0.27;
+        joints[i+5].rotation.set(stride*(0.36+running*(worldView?0.06:0.21))-bend*0.27,0,0);
       }
       motion.apply(named,joints,gait);
       deform();

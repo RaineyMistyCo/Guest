@@ -1,82 +1,142 @@
 (() => {
   "use strict";
-  const {Guest}=window;
+  const {Guest,THREE}=window;
   const {designs,curve,smooth,lerp,tau}=Guest.closet;
-  const {sin,cos,PI,abs,sqrt}=Math;
+  const {sin,cos,PI}=Math;
+  const palette={A:["#723735","#8b4236","#a45437"],B:["#522239","#873349","#a4464c"],C:["#2a2036","#45334b","#62455b"]};
+  const bell=(x,w)=>Math.exp(-((x/w)**2));
+  // Elliptical locks with a shallow channel and a travelling highlight.
+  // Each strand has its own taper, independent of the underlying scalp.
+  function strand(g,color,path,cols=22){
+    g.grid(color,cols,(path.length-1)*(g.world?4:5),(u,v)=>{
+      const [x,y,z,w,h]=curve(path,v);
+      const a=curve(path,Math.max(0,v-.002)),b=curve(path,Math.min(1,v+.002));
+      const dx=b[0]-a[0],dy=b[1]-a[1],angle=tau*u;
+      const channel=cos(5*angle+.86*sin(PI*v)+.5);
+      const r=1+.039*channel, k=r*w*sin(angle)/(Math.hypot(dx,dy)||1);
+      const glint=bell(y-107-14*sin(angle)-11*sin(x*.04),21);
+      const light=(.84+.11*channel+.36*glint+.15*bell(y-263,30))*(.69+.38*sin(PI*v)**.42);
+      return [x+k*dy,y-k*dx,z+h*r*cos(angle),light];
+    },true);
+  }
   designs.hair=(g,id)=>{
     g.region="hair";
     const A=id==="A",B=id==="B";
-    const base=A?"#763b25":B?"#77352f":"#402a2b";
-    const shine=A?"#975139":B?"#93493f":"#503637";
+    const [base,shine]=palette[id];
     const cap=[
-      [20,0,0,-14,-14,1],[29,-5,64,-75,55,1],[60,-7,118,-123,102,1],
-      [110,-4,155,-163,139,1],[177,0,171,-180,161,.94],
-      [231,0,B?150:182,-183,159,.86],[275,0,B?126:195,-180,142,.83],
-      [315,-5,B?99:180,-161,108,.76],[342,-6,B?56:149,-128,77,.7],
-      [350,-8,B?20:99,-75,44,.65],[336,-8,30,-28,16,.6]
+      [15,0,0,-14,-14],[26,-4,68,-83,65],[54,-7,119,-136,112],
+      [107,-5,159,-172,149],[175,0,174,-184,163],
+      [227,0,B?167:181,-190,145],[275,0,B?152:A?181:165,-188,103],
+      [313,0,B?116:A?165:151,-170,57],[337,0,B?66:131,-144,20],
+      [342,0,B?25:84,-119,-28],[320,0,0,-79,-79]
     ];
-    g.grid(base,88,48,(u,v)=>{
-      const a=u*tau, edge=smooth(.69,1.54,Math.acos(cos(a)));
-      const end=.235+.757*edge+.066*(1-edge)*(1-cos(a*3-.45));
-      const [y,x,r,b,f,l]=curve(cap,end*v);
-      const sway=smooth(180,320,y);
-      return [x+sin(a)*r-(B?0:A?5:16)*sway,y-(B?9:0)*sway-(A||B?0:sin(a)*21*sway),
-        lerp(b,f,.5+.5*cos(a)),l];
+    g.grid(base,96,46,(u,v)=>{
+      const angle=u*tau,edge=smooth(.84,A?1.62:1.72,Math.acos(cos(angle)));
+      const end=.274+.726*edge+.032*(1-edge)*(1-cos(angle*4));
+      const [y,x,r,b,f]=curve(cap,end*Math.min(1,v*1.07));
+      const lip=smooth(.93,1,v)*(1-edge);
+      const wave=smooth(20,154,y),loose=smooth(154,325,y);
+      const phase=angle*14+(A?1.18*sin(y*.024):y*.012);
+      const ridge=(cos(phase)-.32*cos(2*phase))*wave;
+      const bump=ridge*(2.3+(B?1:4)*loose)-17*lip;
+      const shade=.99+.135*ridge+.27*bell(y-118,34)-.23*loose;
+      return [x+sin(angle)*(r+bump),y-13*lip+(A?9*ridge:B?-7:-23)*loose,
+        lerp(b,f,.5+.5*cos(angle))+cos(angle)*(bump-11*lip),shade*(1-.42*smooth(.8,1,v))];
     },true);
+    if(B){
+      g.oval(base,0,307,-161,107,69,78);
+      for(let i=0;i<8;i++){
+        const a=i*tau/8;
+        g.oval(i%2?base:shine,59*cos(a),309+32*sin(a),-191,48,35,47,a+.71);
+      }
+    }
     for(const s of [-1,1]){
-      g.lock(base,[[116*s,121,51,0,0],[132*s,172,66,24,30],[135*s,211,73,14,25],[132*s,246,65,0,0]]);
+      strand(g,base,[[111*s,116,50,0,0],[134*s,172,67,24,30],[137*s,211,62,16,24],[130*s,258,56,0,0]]);
+      if(A){
+        // Layers bend around the back and curl out at different heights.
+        strand(g,shine,[[s*21,33,-36,0,0],[s*94,86,-109,39,44],[s*128,157,-114,46,53],
+          [s*118,229,-127,47,61],[s*140,302,-99,47,54],[s*162,336,-68,27,34],[s*206,324,-31,0,0]]);
+        strand(g,base,[[s*25,32,-46,0,0],[s*62,99,-148,39,38],[s*58,212,-168,49,39],
+          [s*79,273,-158,49,40],[s*69,321,-137,43,51],[s*39,348,-124,29,35],[s*1,359,-98,0,0]]);
+        strand(g,base,[[s*108,81,-27,0,0],[s*150,134,-40,38,64],[s*168,191,-53,43,64],
+          [s*154,255,-45,47,70],[s*167,294,-43,36,49],[s*192,313,-29,17,28],[s*217,307,-16,0,0]]);
+      }
     }
-    // Turn the part over the forehead, then around the ear and into the nape.
+  };
+  function pin(g,id){
+    if(id==="C"){
+      for(const y of [119,138])g.lock("#f3b969",[[99,y+11,151,0,0],[117,y,148,4,5],[135,y-10,135,4,5],[146,y-16,115,0,0]],12,4);
+      return;
+    }
+    const x=id==="A"?130:145,y=id==="A"?147:166,z=id==="A"?145:125;
+    const petal=id==="A"?"#fff1c7":"#ff9ba6";
+    for(const s of [-1,1]){
+      g.oval(id==="A"?"#70a48a":"#ebba64",x+8*s,y+26*s,z-6*s,8,21,6,-.47);
+    }
+    for(let i=0;i<5;i++){
+      const a=i*tau/5-PI/2;
+      g.oval(petal,x+11*cos(a),y+13*sin(a),z-6*cos(a),11,8,7,a);
+    }
+    g.oval("#ffaf39",x,y,z+7,8.5,8.5,7);
+  }
+  designs.fringe=(g,id,p)=>{
+    const A=id==="A",B=id==="B";
+    const [dark,base,shine]=palette[p.hair||id];
     g.region="fringe";
-    const fringe=[
-      [56,86,76,9,12,.73],[30,55,101,33,35,.93],[-18,55,113,B?36:44,53,1.04],
-      [A?-57:-69,A?99:93,129,B?35:43,47,1.04],[-113,A?162:149,119,B?35:39,45,1],
-      [B?-153:-168,190,92,B?33:41,48,.96],[B?-173:A?-202:-188,230,52,B?32:36,56,.93]
-    ];
-    g.lock(shine,fringe.concat(A?[
-      [-187,271,22,27,48,.84],[-164,300,-6,25,32,.75],[-133,301,-29,0,0,.64]
-    ]:B?[
-      [-168,266,-4,31,55,.88],[-134,301,-58,27,46,.83],[-75,311,-128,0,0,.74]
-    ]:[
-      [-191,275,35,39,61,.86],[-168,325,13,34,53,.77],[-118,361,-5,4,10,.68]
-    ]),36,7);
-    if(A) g.lock("#8c462f",[
-      [-155,177,69,0,0],[-174,223,85,29,36],[-194,277,68,32,44],
-      [-174,328,59,24,38],[-133,356,52,0,0]
-    ]);
-    g.lock(base,[
-      [15,78,94,14,13],[69,77,92,32,35],[110,104,93,34,30],[143,155,70,29,37],
-      [B?157:A?186:177,205,34,30,44],[B?156:A?181:170,254,-26,32,46],
-      [B?126:151,297,-50,32,44],[78,320,-87,0,0]
-    ],32);
-    if(B) {
+    if(A){
+      strand(g,base,[[65,62,61,0,0],[27,52,104,39,44],[-35,75,133,46,42],
+        [-80,120,130,41,44],[-121,163,105,34,46],[-147,179,74,16,22],[-157,193,56,0,0]],36);
+      strand(g,shine,[[36,57,98,0,0],[5,89,146,23,31],[-29,126,162,23,25],
+        [-67,149,153,16,16],[-101,151,126,0,0]]);
+      strand(g,base,[[21,58,114,0,0],[35,92,151,22,28],[36,131,166,15,17],
+        [18,160,170,7,10],[4,166,162,0,0]]);
+      strand(g,base,[[26,43,65,0,0],[75,62,96,33,46],[108,102,114,40,44],
+        [134,146,101,36,44],[151,183,68,22,31],[165,202,46,0,0]],32);
+      strand(g,shine,[[40,54,102,0,0],[61,104,143,21,28],[83,139,145,18,20],[116,160,132,0,0]]);
       for(const s of [-1,1]){
-        g.lock(base,[[s*146,187,-5,0,0],[s*152,234,-9,29,34],
-          [s*150,272,-26,30,48],[s*108,309,-79,26,37],[s*58,311,-140,0,0]]);
+        strand(g,base,[[s*103,112,90,0,0],[s*138,155,98,30,34],[s*157,200,82,33,46],
+          [s*147,246,85,30,39],[s*148,279,92,24,33],[s*167,308,92,14,20],[s*193,316,87,0,0]]);
+        g.region="tips";
+        strand(g,shine,[[s*118,142,116,0,0],[s*142,190,125,11,13],[s*135,229,125,11,12],
+          [s*125,261,114,8,11],[s*135,283,106,0,0]],16);
+        g.region="fringe";
       }
-      g.oval(base,0,321,-165,103,67,77);
-      for(let i=0;i<6;i++){
-        const a=i*tau/6;
-        g.oval(i%2?base:shine,56*cos(a),322+26*sin(a),-192,50,43,49,a+.53);
+    }else if(B){
+      strand(g,base,[[56,56,74,0,0],[8,57,111,37,45],[-55,102,136,39,46],
+        [-111,143,117,33,40],[-157,164,64,27,38],[-166,167,8,0,0]],32);
+      strand(g,shine,[[60,63,88,0,0],[13,104,147,21,26],[-44,140,157,16,24],[-96,146,126,0,0]]);
+      strand(g,base,[[24,45,61,0,0],[79,72,110,38,42],[113,134,121,32,35],
+        [149,167,80,22,33],[165,167,18,0,0]]);
+      for(const s of [-1,1]){
+        strand(g,dark,[[s*103,99,92,0,0],[s*142,163,67,29,38],[s*150,219,31,29,42],
+          [s*136,257,-20,31,42],[s*111,295,-76,28,44],[s*61,315,-142,0,0]]);
+        g.region="tips";
+        strand(g,base,[[s*116,141,98,0,0],[s*139,177,99,14,21],[s*134,224,92,10,13],
+          [s*126,262,93,7,11],[s*140,287,80,0,0]],18);
+        g.region="fringe";
       }
+    }else{
+      strand(g,base,[[73,73,54,0,0],[38,53,101,34,39],[-28,65,136,42,47],
+        [-82,119,149,44,39],[-132,182,106,41,48],[-160,244,70,33,48],
+        [-138,301,74,22,31],[-94,328,78,0,0]],34);
+      strand(g,shine,[[62,55,107,0,0],[29,97,155,28,27],[-26,140,169,25,24],
+        [-75,159,160,16,14],[-111,183,123,0,0]]);
+      strand(g,base,[[53,48,76,0,0],[89,76,109,34,43],[120,122,105,32,37],
+        [155,166,61,27,41],[162,201,4,24,31],[142,238,-42,0,0]]);
+      strand(g,dark,[[118,115,62,0,0],[133,178,77,18,21],[128,233,76,0,0]]);
     }
-    // Locks have their own tapered tips and a progressively lighter root.
-    g.region="tips";
-    if(A) {
-      g.lock("#8a472b",[[-108,168,94,0,0],[-163,204,101,18,22],[-203,250,76,21,31],
-        [-212,297,51,18,26],[-189,339,44,12,21],[-143,359,56,0,0]],22);
-      g.lock(base,[[132,162,42,0,0],[177,210,37,22,24],[204,263,16,21,27],
-        [188,307,-7,16,19],[151,325,18,0,0]],22);
-    } else if(B) {
-      for(const s of [-1,1]) g.lock(shine,[[s*121,143,70,0,0],[s*146,187,71,11,12],
-        [s*146,222,53,8,10],[s*137,248,46,5,9],[s*142,276,44,0,0]],16);
-    } else {
-      g.lock(shine,[[-113,149,90,0,0],[-155,199,104,24,22],[-178,259,90,21,26],
-        [-164,311,71,14,20],[-121,355,41,0,0]],24);
-      g.lock(base,[[114,128,34,0,0],[153,171,47,20,21],[177,220,9,17,18],
-        [175,269,1,10,14],[152,301,-7,0,0]],20);
-    }
+    pin(g,id);
+  };
+
+  designs.earrings=(g,id)=>{
     g.region="earring";
+    if(id!=="C")for(const s of [-1,1]){
+      if(id==="B")for(let j=0;j<5;j++){
+        const a=tau*j/5;
+        g.oval("#ea9d82",s*153+8*cos(a),293+8*sin(a),20,7,6,5,a);
+      }
+      g.oval(id==="A"?"#fff4d9":"#ffcd78",s*153,293,23,id==="A"?10:6,id==="A"?10:6,7);
+    }
     if(id==="C") for(const s of [-1,1]){
       g.grid("#edbb6c",28,12,(u,v)=>{
         const a=tau*u,b=tau*v,r=13+6*cos(b);
@@ -87,56 +147,91 @@
   // Eyelids, iris boundaries and lip contours follow the cheek surface in depth.
   const face=(x,y,d,l=1)=>[x,y,Guest.faceDepth(x,y)+d,l];
   designs.features=(g,id)=>{
-    const A=id==="A",B=id==="B",C=id==="C";
-    const ink=A?"#48261e":B?"#48241b":"#301c19";
-    const brow=A?"#814530":B?"#7d392d":"#442826";
-    for(const s of [-1,1]) {
-      g.region="eye";
-      const eye=(u,v,d)=>{
-        const wave=sin(PI*u), h=C?18:B?33:31;
-        const top=244-(C?13:9)*u-(C?9:20)*wave**.79;
-        return face(s*(33+68*u),top+v*h*wave**.78,d,1-.24*(1-v)**4);
+    const A=id==="A",B=id==="B";
+    const ink=A?"#38202b":B?"#411e2b":"#261c31";
+    const rim=new THREE.Color(ink);
+    const glow=new THREE.Color(A?"#ed9943":B?"#ffbc51":"#71c5c1");
+    const hue=rim.clone();
+    for(const s of [-1,1]){
+      const eye=(u,v,d,l)=>{
+        const [top,span]=Guest.fitModel.eyeContour(id,u);
+        return face(s*(33+68*u),top+v*span,d,l);
       };
-      if(!C) g.grid("#fff3dc",32,9,(u,v)=>eye(u,v,2.3));
+      g.region="eye";
+      g.grid("#fff8ee",40,10,(u,v)=>eye(u,v,2.4,.99-.36*(1-v)**4));
       g.region="iris";
-      const cx=.5+(A?.17:B?.098:-.085)*s, rx=C?.235:.223;
-      g.grid(A?"#573022":B?"#773b24":"#39221c",24,15,(u,v)=>{
-        const a=2*u-1, h=sqrt(1-a*a);
-        const pt=eye(cx+rx*a,lerp(Math.max(0,.27-.71*h),Math.min(C?1.38:1,.27+(C?1.12:.82)*h),v),3.7);
-        pt[3]=.57+.54*v;return pt;
-      });
-      if(B) {
-        g.grid("#422219",18,10,(u,v)=>eye(cx+.13*(2*u-1),.35+.35*(2*v-1)*sqrt(4*u*(1-u)),4.6));
-        const [x,y,z]=eye(cx-.069*s,.26,5.2);
-        g.oval("#ffe9ce",x,y,z,2.4,2.5,1.6);
-      }
+      // Sample the iris in lid coordinates so the gradient, pupil and
+      // reflections stay inside the eye even at the extremes of a glance.
+      const radius=A?.343:B?.318:.278;
+      const [mid,height]=Guest.fitModel.eyeContour(id,.5);
+      const disk=(color,x,y,w,h,d,cols=22,rows=8)=>{
+        g.grid(color,cols,rows,(u,v)=>{
+          const t=.5+x*s-w*cos(PI*u),r=h*sin(PI*u);
+          const [top,span]=Guest.fitModel.eyeContour(id,t);
+          const lo=Math.max(0,(mid+height*(y-r)-top)/span);
+          const hi=Math.min(1,(mid+height*(y+r)-top)/span);
+          return eye(t,lerp(lo,hi,v),d);
+        });
+      };
+      disk(ink,0,.465,radius,.543,3.35,32);
+      disk((u,v)=>hue.copy(rim).lerp(glow,.03+.94*v**2*sin(PI*u)**.72),
+        0,.462,radius-.045,.477,3.95,32,14);
+      disk("#241625",0,.406,radius*.55,.333,4.52);
+      disk("#fffdfa",-.116,.294,.073,.104,5.18,16,5);
+      disk("#fff2d6",.12,.65,.035,.054,5.16,12,4);
+      if(!g.world)disk("#ffda8b",-.067,.84,.044,.028,5.1,12,4);
       g.region="lid";
-      g.grid(ink,42,5,(u,v)=>{
-        const t=u*1.15,w=Math.min(t,1), [x,y]=eye(w,0,0);
-        const width=(C?10:8)*sin(PI*u)**.62+3.5*smooth(.65,.92,u)*(1-smooth(.92,1,u));
-        return face(x+s*Math.max(0,t-1)*77,y+width*(v-.76)-smooth(.92,1.15,t)*9,5.7,.82+.18*v);
+      g.grid(ink,52,5,(u,v)=>{
+        const t=1.126*u,k=Math.min(.86,t);
+        const [top]=Guest.fitModel.eyeContour(id,k);
+        const q=Math.max(0,(t-.86)/.266);
+        const y=top+(A?22:16)*q-(A?25:22)*q*q;
+        const width=(A?7.9:B?7.4:8.5)*sin(PI*u**1.34)**.71+3.5*smooth(.64,.84,u)*(1-smooth(.84,1,u));
+        return face(s*(33+68*t),y+width*(v-.54),6.3+.38*sin(PI*v));
       });
+      // Lower lash, warm waterline and a tapered outer corner.
+      g.region="eye";
+      g.grid("#9e4e47",24,3,(u,v)=>{
+        const t=.32+.68*u;
+        const [x,y]=eye(t,1,0);
+        return face(x,y+(v-.45)*2.8*sin(PI*u)**.7,3);
+      });
+      g.grid(ink,14,3,(u,v)=>face(s*(94+11*u), (A?221:B?219:224)-10*u+v*5*(1-u),6.6));
+    }
+    g.nose=g.xyz.length;
+  };
+
+  designs.brows=(g,id)=>{
+    const A=id==="A",B=id==="B",C=id==="C";
+    const brow=A?"#82503a":B?"#7d392d":"#442826";
+    for(const s of [-1,1]){
       g.region="brow";
       g.grid(brow,26,5,(u,v)=>{
-        const x=s*(35+62*u), y=(A?174:B?171:183)-sin(PI*u)*(C?6:13)-u*(C?9:2);
-        return face(x,y+(v-.5)*(C?10:9)*sin(PI*u**.68)**.6,2.6+sin(PI*v),.86+.14*sin(PI*v));
+        const x=s*(35+62*u), y=A?Guest.fitModel.woodlandBrow(u):(B?171:183)-sin(PI*u)*(C?6:13)-u*(C?9:2);
+        return face(x,y+(v-.5)*(A?8:C?10:9)*sin(PI*u**.68)**.6,2.6+sin(PI*v),.86+.14*sin(PI*v));
       });
     }
-    g.region="nose";
     g.nose=g.xyz.length;
-    g.oval("#ffffff",0,264,147,10,7.5,9,-.18);
+  };
+  designs.nose=(g,id)=>{
+    g.region="nose"; g.nose=0;
+    const [w,h,d]=id==="A"?[8,6,5]:id==="B"?[7,8,6]:[10,6,6];
+    g.grid("#ffffff",32,15,(u,v)=>{
+      const a=u*tau,r=sin(v*PI*.5);
+      return face(w*cos(a)*r,264+h*r*sin(a)-1.6*r*cos(a),d*(1-r*r)**1.55-.55);
+    },true);
   };
   designs.expression=(g,id)=>{
     const A=id==="A", B=id==="B";
     g.region="mouth";
     const mouth=(u,v,d)=>{
-      const arch=sin(PI*u),x=(u-.5)*(A?43:51);
-      const y=292+(A?9:B?5:4)*arch-(A?3:B?1:6)*u;
-      return face(x,y+v*arch**.55,d);
+      const arch=sin(PI*u),x=(u-.5)*(A?44:48);
+      const y=292+(A?6.3:B?5:4)*arch-(A?1.4:B?1:6)*u;
+      return face(x,y+v*arch**(A?.32:.55),d);
     };
     if(!A){
       g.grid(B?"#de785d":"#b86054",32,10,(u,v)=>mouth(u,lerp(-3+1.8*cos(4*PI*u),8,v),2.2+2*sin(PI*v)));
     }
-    g.grid(A?"#9b432f":"#8b3e34",32,4,(u,v)=>mouth(u,(v-.5)*(A?4.8:2.4),A?1.8:4.3));
+    g.grid(A?"#973f40":"#8b3e34",32,4,(u,v)=>mouth(u,(v-.5)*(A?5.2:2.9),A?1.35:4.3));
   };
 })();

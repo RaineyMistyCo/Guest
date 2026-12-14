@@ -9,7 +9,7 @@
   <body>
     <header class="topbar">
       <div class="title-group"><a class="brand" href="../index.html" aria-label="返回 Guest 风车岛">Guest<span>.</span></a><span class="divider"></span><h1>角色工作台</h1></div>
-      <div class="header-actions"><a id="world-link" class="world-link" href="../index.html">返回主世界</a></div>
+      <div class="header-actions"><button type="button" id="save-photo">保存图片</button><a id="world-link" class="world-link" href="../index.html">返回主世界</a></div>
     </header>
 
     <main class="workspace">
@@ -18,7 +18,8 @@
         <canvas id="bones" aria-hidden="true"></canvas>
         <div class="viewer-topline">
           <div class="framing" role="group" aria-label="取景范围">
-            <button type="button" data-frame="body" aria-pressed="true">全身</button>
+            <button type="button" data-frame="show" aria-pressed="true">展示</button>
+            <button type="button" data-frame="body" aria-pressed="false">全身</button>
             <button type="button" data-frame="face" aria-pressed="false">头部</button>
             <button type="button" data-frame="sheet" aria-pressed="false">三视图</button>
           </div>
@@ -51,7 +52,13 @@
         <section id="closet" class="options" aria-label="搭配选择">
           <h2>整套试穿</h2>
           <div class="looks"></div>
-          <h2>自由搭配</h2>
+          <div class="proportion" role="group" aria-label="身材比例">
+              <strong>比例</strong>
+              <button data-size="petite" type="button">软萌</button>
+              <button data-size="classic" type="button">经典</button>
+              <button data-size="tall" type="button">修长</button>
+            </div>
+            <div class="categories" role="group" aria-label="部件类别"></div>
           <div class="parts"></div>
         </section>
         <div class="edit-tools" hidden>
@@ -98,6 +105,7 @@
     <script defer src="../src/portraits.js"></script>
     <script defer src="../src/garments.js"></script>
     <script defer src="../src/character.js"></script>
+    <script defer src="./lighting.js"></script>
     <script defer src="./studio.js"></script>
   </body>
 </html>

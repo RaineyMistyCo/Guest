@@ -37,18 +37,24 @@
   const designs={}, cache=new Map();
   class Pattern {
     constructor(world) {
-      this.scale=world ? .49 : 1;
+      // Keep round silhouettes but spend fewer samples on small fittings.
+      this.world=world;
+      this.scale=world ? .44 : 1;
       this.xyz=[]; this.rgb=[]; this.ids=[]; this.regions=[];
       this.region="trunk";
+      this.easing=[];
     }
     grid(color,cols,rows,surface,wrap=false) {
       cols=Math.max(wrap?8:3,Math.round(cols*this.scale));
       rows=Math.max(2,Math.round(rows*this.scale));
       const stride=wrap?cols:cols+1, start=this.xyz.length/3;
-      const c=new THREE.Color(color);
+      const gradient=typeof color==="function";
+      const solid=gradient?null:new THREE.Color(color);
       for(let j=0;j<=rows;j++) for(let i=0;i<stride;i++) {
-        const [x,y,z,l=1]=surface(i/cols,j/rows);
+        const [x,y,z,l=1,ease]=surface(i/cols,j/rows);
+        if(ease!==undefined)this.easing[this.xyz.length/3]=ease;
         this.xyz.push(x,y,z);
+        const c=gradient?color(i/cols,j/rows):solid;
         this.rgb.push(c.r*l,c.g*l,c.b*l);
         this.regions.push(this.region);
         if(j===rows || i===cols) continue;
@@ -68,7 +74,8 @@
         this.fasteners??=[];
         this.fasteners.push({start:this.xyz.length,x,y,z});
       }
-      this.grid(color,24,14,(u,v)=>{
+      const small=Math.max(rx,ry,rz)<=24;
+      this.grid(color,small?16:24,small?9:14,(u,v)=>{
         const a=tau*u, b=PI*v, dx=rx*sin(a)*sin(b), dy=-ry*cos(b);
         return [x+dx*cos(tilt)-dy*sin(tilt),y+dx*sin(tilt)+dy*cos(tilt),z+rz*cos(a)*sin(b),.95+.05*cos(b)];
       },true);
@@ -84,12 +91,19 @@
     }
   }
   Guest.closet={designs,curve,smooth,lerp,tau};
-  function pattern(key,id,world) {
-    const hash=[key,id,world].join("/");
+  const headParts=new Set(["hair","fringe","earrings","features","brows","nose","expression"]);
+  const depends={buttons:["outfit","bottom","belt","tie"],pockets:["bottom"],belt:["bottom","outfit"],tie:["collar","outfit"],fringe:["hair"]};
+  function signature(key,p){
+    return [p[key],...(depends[key]||[]).map(k=>p[k])].join("/");
+  }
+  function pattern(key,p,world) {
+    const hash=[key,signature(key,p),world].join("/");
     if(!cache.has(hash)){
       const data=new Pattern(world);
-      designs[key](data,id);
-      if(key==="outfit")bindCloth(data);
+      designs[key](data,p[key],p);
+      if(!headParts.has(key)&&!["shoes","collar","tie"].includes(key))bindCloth(data);
+      // Limit the shared pattern library when many outfits are auditioned.
+      if(cache.size>=90)cache.delete(cache.keys().next().value);
       cache.set(hash,data);
     }
     return cache.get(hash);
@@ -99,21 +113,29 @@
     const layers=new Map(), point=new THREE.Vector3();
     const pin=new THREE.Vector3();
     const original=geometry.index.array, colors=geometry.attributes.color, plain=colors.array.slice();
-    const cloth=new THREE.MeshStandardMaterial({vertexColors:true,side:2,roughness:.83});
+    const finishes={hair:.59,fringe:.59,earrings:.36,features:.81,nose:.88,shoes:.74,buttons:.54};
+    const materials=new Map();
+    function finish(key) {
+      const roughness=finishes[key]??.94;
+      if(!materials.has(roughness))materials.set(roughness,new THREE.MeshStandardMaterial({vertexColors:true,side:2,roughness}));
+      return materials.get(roughness);
+    }
     // Keep the original body topology for editing. Only suppress covered
     // triangles in the draw index, including when a shoe or sleeve is removed.
     let cover, blush;
     function mask(p) {
-      const key=p.outfit+"/"+p.shoes;
+      const key=[p.outfit,p.sleeves,p.bottom,p.shoes].join("/");
       if(cover!==key) {
         cover=key;
         const hide=new Uint8Array(points.length/3), ids=[];
         for(let i=0;i<points.length;i+=3) {
           const x=Math.abs(points[i]), y=points[i+1];
           const arm=y<670 && x>59+Math.max(0,y-462)*.42;
-          hide[i/3]= (p.shoes && y>(p.shoes==="A" ? (p.outfit==="C"?875:923) : 983)) ||
-            (p.outfit && y>(p.outfit==="C"?371:401) &&
-              (arm ? y<(p.outfit==="B"?437:565) : y<(p.outfit==="C"?893:759))) ? 1 : 0;
+          const shoe=p.shoes && y>(p.shoes==="A"?(p.bottom==="C"?873:919):986);
+          const sleeve=p.sleeves && arm && y>414 && y<(p.sleeves==="B"?437:562);
+          const shirt=p.outfit && !arm && y>(p.outfit==="C"?376:406) && y<507;
+          const bottom=p.bottom && !arm && y>514 && y<(p.bottom==="C"?893:765);
+          hide[i/3]=shoe||sleeve||shirt||bottom?1:0;
         }
         for(let i=0;i<original.length;i+=3) {
           const a=original[i],b=original[i+1],c=original[i+2];
@@ -126,34 +148,34 @@
         geometry.index.needsUpdate=true;
         geometry.setDrawRange(0,ids.length);
       }
-      const tone=[p.features,p.hair,p.eyeGap,p.eyeLevel,p.smile].join("/");
+      const tone=[p.blush,p.hair,p.eyeGap,p.eyeLevel,p.smile].join("/");
       if(tone===blush) return;
       blush=tone;
       colors.array.set(plain);
       for(let i=0;i<points.length;i+=3) {
         const x=Math.abs(points[i]),y=points[i+1],z=points[i+2];
         if(y>350 || z<15) continue;
-        const pink=p.features ? Math.exp(-(((x-91-(p.eyeGap-1)*41)/35)**2+((y-271+(p.eyeLevel-1)*44+(p.smile-1)*5)/23)**2)) : 0;
+        const pink=p.blush ? Math.exp(-(((x-91-(p.eyeGap-1)*41)/44)**2+((y-(p.blush==="B"?264:271)+(p.eyeLevel-1)*44+(p.smile-1)*5)/(p.blush==="C"?19:26))**2)) : 0;
         const shade=p.hair ? .24*(1-smooth(95,180,y))+.13*smooth(105,145,x) : 0;
         colors.array[i]*=1-shade;
-        colors.array[i+1]*=1-.34*pink-shade;
-        colors.array[i+2]*=1-.19*pink-shade;
+        colors.array[i+1]*=1-(p.blush==="B"?.42:p.blush==="C"?.23:.34)*pink-shade;
+        colors.array[i+2]*=1-(p.blush==="B"?.11:p.blush==="C"?.24:.17)*pink-shade;
       }
       colors.needsUpdate=true;
     }
-    function add(key,id) {
-      const data=pattern(key,id,world);
+    function add(key,p) {
+      const id=p[key], data=pattern(key,p,world);
       const geo=new THREE.PlaneGeometry(), Attr=geo.attributes.position.constructor;
       geo.deleteAttribute("uv").deleteAttribute("normal");
       geo.setIndex(data.ids);
       geo.setAttribute("color",new Attr(data.rgb,3));
       geo.setAttribute("position",new Attr(data.xyz,3).setUsage(THREE.DynamicDrawUsage));
-      const mesh=new THREE.Mesh(geo,cloth);
+      const mesh=new THREE.Mesh(geo,finish(key));
       mesh.name=key+"-"+id;
       mesh.frustumCulled=false;
       mesh.castShadow=true;
       root.add(mesh);
-      const rigid=key!=="outfit" && key!=="shoes";
+      const rigid=headParts.has(key);
       mesh.matrixAutoUpdate=!rigid;
       const rest=new Float32Array(data.xyz.length), weights=new Float32Array(rest.length);
       if(!rigid) for(let i=0;i<rest.length;i+=3) {
@@ -166,13 +188,13 @@
         else w=bind(0,Math.min(y,570));
         weights.set(w,i);
       }
-      const layer={mesh,rest,weights,data,id,rigid};
-      if(key==="features") {
+      const layer={mesh,rest,weights,data,id,rigid,signature:signature(key,p)};
+      if(key==="features"||key==="brows") {
         layer.closed=new Float32Array(rest.length);
         layer.left=new Float32Array(data.nose);
         layer.right=new Float32Array(data.nose);
       }
-      if(key==="hair"){
+      if(key==="hair"||key==="fringe"){
         layer.flex=new Float32Array(rest.length/3);
         for(let j=0;j<layer.flex.length;j++){
           const tag=data.regions[j], y=data.xyz[3*j+1];
@@ -192,30 +214,101 @@
     }
     const keys=group=>Guest.SCULPT_GROUPS[group].map(([k])=>k);
     const sections={body:keys("body"),head:keys("head"),eyes:keys("eyes"),mouth:keys("mouth")};
-    const fields={
-      hair:["height","build","shoulders","faceShape",...sections.head],
-      features:["height","faceShape","skinColor",...sections.head,...sections.eyes,"noseSize","noseLevel","smile"],
-      expression:["height","faceShape",...sections.head,"mouthSize","mouthLevel","smile"],
-      outfit:[...sections.body,"chin","headSize"],shoes:["height","legLength","build","hips","thigh"]
+    const face=["height","neck","faceShape",...sections.head];
+    const hair=[...face,"build","shoulders"];
+    const cloth=[...sections.body,"chin","headSize"];
+    const fields={hair,fringe:hair,earrings:face,
+      features:[...face,...sections.eyes,"smile"],brows:[...face,...sections.eyes],
+      nose:[...face,"skinColor","noseSize","noseLevel"],
+      expression:[...face,"mouthSize","mouthLevel","smile"],
+      shoes:["height","legLength","build","hips","thigh","footSize"]
     };
+    // Index the fitted triangles in projection space, once per changed
+    // garment. Pins use the outermost intersection (including lapels).
+    function frontSurface(layer){
+      if(layer.surface)return layer.surface;
+      const grid=new Map(),{rest:r,data:{ids}}=layer, cell=unit*24;
+      for(let j=0;j<ids.length;j+=3){
+        const a=ids[j]*3,b=ids[j+1]*3,c=ids[j+2]*3;
+        if(Math.max(r[a+2],r[b+2],r[c+2])<0)continue;
+        const x0=Math.floor(Math.min(r[a],r[b],r[c])/cell);
+        const x1=Math.floor(Math.max(r[a],r[b],r[c])/cell);
+        const y0=Math.floor(Math.min(r[a+1],r[b+1],r[c+1])/cell);
+        const y1=Math.floor(Math.max(r[a+1],r[b+1],r[c+1])/cell);
+        for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++){
+          const k=x+y*256;
+          if(!grid.has(k))grid.set(k,[]);
+          grid.get(k).push(j);
+        }
+      }
+      layer.surface=(x,y)=>{
+        const list=grid.get(Math.floor(x/cell)+256*Math.floor(y/cell));
+        let front=-Infinity;
+        if(!list)return front;
+        for(const j of list){
+          const a=ids[j]*3,b=ids[j+1]*3,c=ids[j+2]*3;
+          const ux=r[b]-r[a],uy=r[b+1]-r[a+1],vx=r[c]-r[a],vy=r[c+1]-r[a+1];
+          const det=ux*vy-uy*vx;
+          if(Math.abs(det)<1e-10)continue;
+          const u=((x-r[a])*vy-(y-r[a+1])*vx)/det,v=((y-r[a+1])*ux-(x-r[a])*uy)/det;
+          if(u<-.0001||v<-.0001||u+v>1.0001)continue;
+          front=Math.max(front,(1-u-v)*r[a+2]+u*r[b+2]+v*r[c+2]);
+        }
+        return front;
+      };
+      return layer.surface;
+    }
+    function mount(key,layer,p){
+      const {rest:r,data}=layer;
+      const surfaces=(key==="pockets"?["bottom"]:key==="tie"?["outfit","collar"]:["outfit","bottom"])
+        .map(k=>layers.get(k)).filter(Boolean).map(frontSurface);
+      const sample=(x,y)=>Math.max(...surfaces.map(fn=>fn(x,y)));
+      if(key==="buttons"){
+        const pins=data.fasteners;
+        for(let j=0;j<pins.length;j+=2){
+          const pin=pins[j],i=pin.start;
+          const h=sample(r[i],(r[i+1]+r[pins[j+1].start-2])*.5), end=pins[j+2]?.start??r.length;
+          if(!Number.isFinite(h))continue;
+          const dz=h-r[i+2]+unit;
+          for(let k=i;k<end;k+=3)r[k+2]+=dz;
+        }
+      }else if(key==="tie"){
+        // Translate the knot, leave the hanging ends free and ease the
+        // displacement out over the first third of the scarf.
+        const pin=data.knot;
+        shape(0,pin.y,pin.z,p,point,"trunk");
+        const h=sample(0,point.y);
+        if(!Number.isFinite(h))return;
+        const delta=h+unit*4-point.z;
+        for(let i=0;i<r.length;i+=3)r[i+2]+=delta*(1-smooth(10,50,data.xyz[i+1]-pin.y));
+      }else if(key==="pockets"){
+        for(let i=0;i<r.length;i+=3){
+          const z=sample(r[i],r[i+1]);
+          if(Number.isFinite(z))r[i+2]=z+unit*data.easing[i/3];
+        }
+      }
+    }
     function fit(p) {
       mask(p);
       for(const key of Guest.DRESS_SLOTS) {
+        if(key==="blush")continue; // Painted directly on the deforming skin.
         const id=p[key];
         let layer=layers.get(key);
-        if(layer?.id!==id) {remove(key);layer=null;}
+        if(layer?.signature!==signature(key,p)) {remove(key);layer=null;}
         if(!id) continue;
-        if(!layer) layer=add(key,id);
-        const tuck=key==="outfit" && id==="C" && p.shoes==="A";
-        const hash=fields[key].map(k=>p[k]).join("/")+"/"+tuck;
+        if(!layer) layer=add(key,p);
+        layer.flare=key==="bottom" && id!=="C" || key==="pockets" && p.bottom && p.bottom!=="C";
+        const tuck=key==="bottom" && id==="C" && p.shoes==="A";
+        const hash=(fields[key]||cloth).map(k=>p[k]).join("/")+"/"+tuck;
         if(layer.hash===hash) continue;
         layer.hash=hash;
+        layer.surface=null;
         const {data,rest,mesh}=layer, geo=mesh.geometry;
         let button=0,anchor;
         for(let i=0;i<rest.length;i+=3) {
           let x=data.xyz[i],y=data.xyz[i+1],z=data.xyz[i+2];
           const region=data.regions[i/3];
-          if(key==="features" || key==="expression"){
+          if(layer.rigid && !["hair","fringe","earrings"].includes(key)){
             project(data,i,p,point).toArray(rest,i);
             if(layer.closed) {
               project(data,i,p,point,true).toArray(layer.closed,i);
@@ -226,7 +319,7 @@
             }
             continue;
           }
-          if(key==="hair") {
+          if(layer.rigid) {
             shape(x,y,z,p,point,region==="earring"?"earring":"hair").toArray(rest,i);
             continue;
           }
@@ -262,7 +355,8 @@
             point.toArray(rest,i);
           }
         }
-        if(key==="features") {
+        if(["tie","buttons","pockets"].includes(key))mount(key,layer,p);
+        if(key==="nose") {
           const c=new THREE.Color(p.skinColor), rgb=geo.attributes.color;
           for(let i=data.nose;i<rest.length;i+=3) {
             rgb.array[i]=c.r*.96; rgb.array[i+1]=c.g*.84; rgb.array[i+2]=c.b*.81;
@@ -317,7 +411,7 @@
         }
         mesh.position.y=lift;
         const geo=mesh.geometry, pos=geo.attributes.position, out=pos.array;
-        const flare=mesh.name==="outfit-A" || mesh.name==="outfit-B";
+        const flare=layer.flare;
         if(!matrices) out.set(rest);
         else for(let i=0;i<rest.length;i+=3) {
           const x=rest[i],y=rest[i+1],z=rest[i+2];
@@ -331,8 +425,8 @@
             const k=smooth(602,816,data.xyz[i+1])*smooth(0,78,Math.abs(front));
             const opening=k*(.62*Math.abs(stride)+.38*stride*Math.sign(front)*Math.tanh(side/47));
             const extra=front>0 ? knee*smooth(600,725,data.xyz[i+1])*smooth(0,96,front) : 0;
-            out[i+2]+=Math.sign(front)*.26*opening+.19*extra;
-            out[i+1]+=.103*opening;
+            out[i+2]+=Math.sign(front)*.208*opening+.157*extra;
+            out[i+1]+=.082*opening;
             out[i]+=.022*hemSwing*smooth(598,811,data.xyz[i+1]);
           }
         }
@@ -341,6 +435,6 @@
       }
     }
     return {fit,pose,meshes:()=>Array.from(layers.values(),l=>l.mesh),
-      dispose(){for(const key of layers.keys()) remove(key);cloth.dispose();}};
+      dispose(){for(const key of layers.keys()) remove(key);for(const material of materials.values())material.dispose();}};
   };
 })();

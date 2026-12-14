@@ -28,15 +28,19 @@
     let motion = "idle", editor="dress", section=0, isolated=false;
     const groups=Guest.SCULPT_GROUPS;
     const pages={
-      body:[["比例",groups.body.slice(0,4)],["曲线",groups.body.slice(4)],["肤色",[]]],
+      body:[["比例",groups.body.slice(0,4)],["曲线",groups.body.slice(4,9)],["细节",groups.body.slice(9)],["肤色",[]]],
       head:[["脸型",groups.head.slice(0,3)],["轮廓",groups.head.slice(3,6)],["头发",groups.head.slice(6)]],
-      eyes:[["眉眼",groups.eyes],["鼻唇",groups.mouth]]
+      eyes:[["眉眼",groups.eyes.slice(0,-4)],["眼神",groups.eyes.slice(-4)],["鼻唇",groups.mouth]]
     };
     function preview(){
       if(!isolated) return parameters;
-      return editor==="body"?{...parameters,outfit:"",shoes:""}:{...parameters,hair:""};
+      const copy={...parameters};
+      for(const [key,[group]] of Object.entries(Guest.CATALOG)){
+        if(editor==="body"?["衣服","配件"].includes(group):group==="发型")copy[key]="";
+      }
+      return copy;
     }
-    let framing = "body";
+    let framing = "show";
     let pendingRebuild = false;
     let contextLost = false;
     let noticeTimeout;
@@ -46,32 +50,22 @@
 
     const container = $("#canvas-container");
     const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.6));
+    renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio || 1, 1.5), 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.setClearColor("#fcf5ed",1);
+    renderer.setClearColor("#eee3e0",1);
     const canvas = renderer.domElement;
     canvas.tabIndex = 0;
     canvas.setAttribute("aria-label", "三维人物。拖动旋转，滚轮缩放；键盘左右方向键旋转，加减键缩放，Home 恢复正面。");
     container.append(canvas);
 
     const scene = new THREE.Scene();
-    scene.add(new THREE.HemisphereLight("#fff8ee","#ebc7bc",1.65));
-    function light(color,intensity,x,y,z) {
-      const source=new THREE.DirectionalLight(color,intensity);
-      source.position.set(x,y,z);
-      scene.add(source);
-    }
-    light("#fff4eb",1.68,-3,5,5);
-    light("#fff0ea",0.8,4,1,4);
-    light("#fff6ed",1.9,2,3,-4);
+    Guest.studioLight(scene);
+    const photo=Guest.studioPass(renderer);
 
     const character = createCharacter(scene, parameters);
     let metrics = character.getMetrics();
     const camera = new THREE.OrthographicCamera(-2, 2, 2, -2, 0.1, 50);
-    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-    if(reducedMotion.matches)motion="still";
-    let yaw = 0;
-    let pitch = 0;
+    let yaw=0, pitch=0;
     let zoom = 1;
     let halfHeight = 1.5;
     let focusY = 0.96;
@@ -92,7 +86,7 @@
     // The front orthographic view sees a floor plane edge-on. Soft shadows
     // sit behind the feet on camera-facing planes, even on the turnaround.
     const contacts=Array.from({length:6},()=>{
-      const shadow=Guest.contactShadow(scene,0.20,0.22);
+      const shadow=Guest.contactShadow(scene,0.27,0.68);
       shadow.material.color.set("#995c38");
       return shadow;
     });
@@ -112,8 +106,8 @@
         const lift=Math.max(0,scratch.y-0.175*parameters.height);
         shadow.position.set(scratch.x,-Math.sin(pitch)*0.46,-0.46);
         shadow.rotation.x=-pitch;
-        shadow.scale.set(1.1,0.15,1);
-        shadow.material.opacity=0.28*Math.exp(-lift*10)*(1-Math.abs(pitch)*5);
+        shadow.scale.set(1.25,0.15,1);
+        shadow.material.opacity=0.64*Math.exp(-lift*10)*(1-Math.abs(pitch)*5);
       });
     }
     function drawGuides(groups) {
@@ -142,7 +136,7 @@
         }
       }
     }
-    let viewKey = "";
+    let viewKey = "", refineAt=0;
     function resize() {
       viewKey = "";
       width = Math.max(1, container.clientWidth);
@@ -231,7 +225,7 @@
     $("#reset").addEventListener("click",()=>{
       const patch=Object.fromEntries(pages[editor][section][1].map(([k])=>[k,1]));
       if(editor==="head" && section===0) patch.faceShape=CHARACTER_DEFAULTS.faceShape;
-      if(editor==="body" && section===2) patch.skinColor=CHARACTER_DEFAULTS.skinColor;
+      if(editor==="body" && section===3) patch.skinColor=CHARACTER_DEFAULTS.skinColor;
       setParameters({...parameters,...patch});
       renderPanel();
       notice("已重置当前区域，其他设置已保留。");
@@ -270,10 +264,10 @@
       isolate.textContent=(isolated?"显示":"隐藏")+(editor==="body"?"服装":"头发");
       isolate.setAttribute("aria-pressed",isolated);
       const lead=editor==="head" && section===0?choices("脸型","faceShape","face"):
-        editor==="body" && section===2?colors("黏土颜色","skinColor","skin"):"";
+        editor==="body" && section===3?colors("黏土颜色","skinColor","skin"):"";
       let hint="";
       if(editor==="eyes" || (editor==="head" && section===2)){
-        const needs=editor==="head"?["hair"]:section?["features","expression"]:["features"];
+        const needs=editor==="head"?["hair","fringe"]:section===2?["nose","expression"]:["features","brows"];
         hint=needs.map(k=>'<button type="button" data-add="'+k+'" '+(parameters[k]?"hidden":"")+'>装上'+parts[k][0]+'预览</button>').join("");
       }
       $("#options").innerHTML=lead+hint+fields.map(([k,name,lo,hi,a,b])=>range(name,k,lo,hi,.01,a,b)).join("");
@@ -317,15 +311,16 @@
 
     const sets=["A","B","C"];
     const titles=["林间物语","花瓷舞会","柔雾日常"];
-    const parts={
-      hair:["发型","栗色卷","低盘发","可可波波"],
-      features:["五官","杏眼","琥珀瞳","半睐眼"],
-      expression:["表情","浅笑","甜笑","抿唇"],
-      outfit:["服装","长外套","花瓣裙","西裤装"],
-      shoes:["鞋子","短靴","玛丽珍","浅口鞋"]
-    };
-    function dress(id) {
-      return Object.fromEntries(Guest.DRESS_SLOTS.map(k=>[k,id]));
+    const parts=Object.fromEntries(Object.entries(Guest.CATALOG).map(([k,v])=>[k,v.slice(1,5)]));
+    const dress=Guest.suit;
+    function category(label){
+      for(const row of document.querySelectorAll(".part"))row.hidden=row.dataset.group!==label;
+      for(const b of document.querySelectorAll("[data-category]"))b.setAttribute("aria-pressed",b.dataset.category===label);
+    }
+    for(const label of new Set(Object.values(Guest.CATALOG).map(v=>v[0]))){
+      const tab=document.createElement("button");
+      tab.type="button"; tab.dataset.category=label;tab.textContent=label;
+      $(".categories").append(tab);
     }
     const closet=$("#closet");
     $(".looks").innerHTML=sets.map((id,i)=>
@@ -335,6 +330,7 @@
       const row=document.createElement("div");
       row.className="part";
       row.role="group";
+      row.dataset.group=Guest.CATALOG[key][0];
       row.setAttribute("aria-label",name);
       row.innerHTML='<strong>'+name+'</strong>'+[...sets,""].map((id,i)=>{
         const label=id ? items[i] : "无";
@@ -342,10 +338,13 @@
       }).join("");
       $(".parts").append(row);
     }
+    category("发型");
     function markLook(){
+      for(const b of closet.querySelectorAll("[data-size]"))
+        b.setAttribute("aria-pressed",Object.entries(Guest.proportions[b.dataset.size]).every(([k,v])=>parameters[k]===v));
       for(const b of document.querySelectorAll("[data-add]")) b.hidden=!!parameters[b.dataset.add];
       for(const b of closet.querySelectorAll("[data-set]"))
-        b.setAttribute("aria-pressed",Guest.DRESS_SLOTS.every(k=>parameters[k]===b.dataset.set));
+        b.setAttribute("aria-pressed",Guest.DRESS_SLOTS.every(k=>parameters[k]===dress(b.dataset.set)[k]));
       for(const b of closet.querySelectorAll("[data-part]"))
         b.setAttribute("aria-pressed",parameters[b.dataset.part]===b.dataset.id);
       $("#clear-look").disabled=Guest.DRESS_SLOTS.every(k=>!parameters[k]);
@@ -370,7 +369,7 @@
       });
       model.dispose();
       character.root.visible=true;
-      renderer.setClearColor("#fcf5ed",1);
+      renderer.setClearColor("#eee3e0",1);
       resize();
     }
     thumbnails();
@@ -378,7 +377,10 @@
     closet.addEventListener("click",event=>{
       const button=event.target.closest("button");
       if(!button)return;
-      const {set,part,id}=button.dataset;
+      const {set,part,id,size}=button.dataset;
+      if(button.dataset.category)return category(button.dataset.category);
+      if(size)return setParameters({...parameters,...Guest.proportions[size]});
+      if(!set&&!part)return;
       setParameters({...parameters,...(set?dress(set):{[part]:id})});
     });
     $("#clear-look").addEventListener("click",()=>setParameters({...parameters,...dress("")}));
@@ -418,11 +420,19 @@
     document.querySelectorAll("[data-motion]").forEach(button => {
       button.setAttribute("aria-pressed",String(button.dataset.motion===motion));
       button.addEventListener("click", () => {
+        if(framing==="show")selectFrame("body");
         motion = button.dataset.motion;
         document.querySelectorAll("[data-motion]").forEach(option => option.setAttribute("aria-pressed", String(option === button)));
       });
     });
     function selectFrame(value) {
+      if(value==="show"){
+        yaw=.58;pitch=.056;motion="portrait";
+      }else if(motion==="portrait"){
+        yaw=0;pitch=0;motion="still";
+      }
+      if(value==="sheet")motion="still";
+      for(const b of document.querySelectorAll("[data-motion]"))b.setAttribute("aria-pressed",b.dataset.motion===motion);
       framing=value;
       zoom=1;
       if (framing==="sheet") { yaw=0; pitch=0; }
@@ -437,7 +447,7 @@
       });
     }
     function selectAngle(degrees) {
-      if (framing==="sheet") selectFrame("body");
+      if (framing==="sheet"||framing==="show") selectFrame("body");
       yaw=degrees*Math.PI/180; pitch=0; zoom=1;
       markAngle();
     }
@@ -530,10 +540,37 @@
       $("#viewer-error").hidden = true;
     });
 
+    selectFrame("body");
     renderPanel();
     updateWorldLink();
     if (worldWindow && !worldWindow.closed) {
       try { worldWindow.postMessage({ type: "guest:character-ready", parameters: Guest.characterSnapshot() }, messageOrigin); } catch { /* Standalone editor. */ }
+    }
+    let capture=false;
+    $("#save-photo").addEventListener("click",()=>{
+      capture=true;
+      viewKey="";
+    });
+    function saveShot(){
+      capture=false;
+      const prev=renderer.getPixelRatio();
+      const scale=Math.min(2400/Math.max(width,height),1680/height);
+      try{
+        renderer.setPixelRatio(1);
+        renderer.setSize(Math.round(width*scale),Math.round(height*scale),false);
+        photo.draw(scene,camera);
+        canvas.toBlob(blob=>{
+          if(!blob){notice("保存未完成，请重新尝试。");return;}
+          const a=document.createElement("a");
+          a.href=URL.createObjectURL(blob);
+          a.download="Guest-"+new Date().toISOString().replace(/[:.]/g,"-")+".png";
+          a.click();
+          setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+        },"image/png");
+      }finally{
+        renderer.setPixelRatio(prev);
+        renderer.setSize(width,height,false);
+      }
     }
     let last = performance.now();
     let elapsed = 0;
@@ -547,7 +584,14 @@
       const dt = Math.min((now - last) / 1000, 0.05);
       last = now;
       elapsed += dt;
-      if (!pendingRebuild && motion==="still" && character.isStanding() && viewKey===key) return;
+      const staticPose=motion==="still"||motion==="portrait";
+      if(!pendingRebuild && staticPose && character.isStanding() && viewKey===key){
+        if(refineAt && now>=refineAt && !pointers.size){
+          photo.draw(scene,camera);
+          refineAt=0;
+        }
+        return;
+      }
       viewKey=key;
       if (pendingRebuild) {
         flushEdit();
@@ -558,7 +602,7 @@
       character.root.rotation.y = yaw;
       character.update(dt, elapsed, motion === "run" ? 4.1 : motion === "walk" ? 2.15 : 0, false, motion);
       const sheet=framing==="sheet", face=framing==="face";
-      const spanWidth=metrics.width*(motion==="wave"?1.31:1);
+      const spanWidth=metrics.width*(motion==="wave"?1.31:motion==="run"?1.55:1);
       const gap=spanWidth*1.05;
       character.root.position.x=sheet ? -gap : 0;
       const garments=sheet?character.garments():[];
@@ -576,6 +620,7 @@
             group.add(copy);
           }
           copy.geometry=source.geometry;
+          copy.material=source.material;
           if(source.matrixAutoUpdate) source.updateMatrix();
           copy.matrix.copy(source.matrix);
           copy.matrixWorldNeedsUpdate=true;
@@ -597,7 +642,9 @@
       const groups=sheet ? [character.root,...copies] : [character.root];
       for (const group of groups) group.updateMatrixWorld(true);
       placeShadows(groups);
-      renderer.render(scene, camera);
+      if(capture)saveShot();
+      renderer.render(scene,camera);
+      refineAt=staticPose?now+105:0;
       drawGuides(groups);
     }
     requestAnimationFrame(frame);
@@ -610,6 +657,7 @@
       for (const shadow of contacts) {
         shadow.geometry.dispose(); shadow.material.map.dispose(); shadow.material.dispose();
       }
+      photo.dispose();
       renderer.dispose();
     });
   }

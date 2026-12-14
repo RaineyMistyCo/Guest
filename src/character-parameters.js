@@ -1,7 +1,37 @@
 (() => {
   "use strict";
   const Guest = window.Guest;
-  const DRESS_SLOTS = Object.freeze(["hair","features","expression","outfit","shoes"]);
+  // [group, label, A, B, C, legacy parent]. A missing variant is a bare socket.
+  const CATALOG={
+    hair:["发型","后发","栗色卷","低盘发","可可短发"],
+    fringe:["发型","刘海","浪卷","轻拂","偏分","hair"],
+    earrings:["发型","耳饰","珍珠","花瓣","金环","hair"],
+    features:["面容","眼睛","杏眼","琥珀瞳","半睐眼"],
+    brows:["面容","眉毛","弯月","柳叶","平眉","features"],
+    nose:["面容","鼻子","圆翘","小巧","柔直","features"],
+    blush:["面容","腮红","蜜桃","蔷薇","杏茶","features"],
+    expression:["面容","嘴型","浅笑","甜笑","抿唇"],
+    outfit:["衣服","上装","呢外套","花瓷衣","短西装"],
+    bottom:["衣服","下装","伞摆","花瓣裙","西裤","outfit"],
+    sleeves:["衣服","袖型","灯笼袖","花苞袖","宽袖","outfit"],
+    collar:["衣服","衣领","娃娃领","披肩","翻领","outfit"],
+    tie:["配件","领饰","叶形巾","蝴蝶结","胸针","outfit"],
+    pockets:["配件","口袋","贴袋","圆袋","斜袋","outfit"],
+    buttons:["配件","纽扣","象牙白","珍珠","黄铜","outfit"],
+    belt:["配件","腰饰","细腰带","斜腰封","皮带","outfit"],
+    shoes:["配件","鞋子","短靴","玛丽珍","浅口鞋"]
+  };
+  const DRESS_SLOTS=Object.freeze(Object.keys(CATALOG));
+  const variants=["A","B","C"];
+  const extras={earrings:"C",tie:"A",buttons:"A",pockets:"A",belt:"B"};
+  function suit(id){
+    return Object.fromEntries(DRESS_SLOTS.map(k=>[k,!extras[k]||extras[k]===id?id:""]));
+  }
+  const proportions={
+    petite:{height:.96,headSize:1.06,build:1.05,legLength:.96,neck:.96,handSize:1,footSize:1},
+    classic:{height:1.13,headSize:.91,build:.95,legLength:.96,neck:1.14,handSize:.94,footSize:.96},
+    tall:{height:1.18,headSize:.81,build:.89,legLength:1.1,neck:1.18,handSize:.89,footSize:.91}
+  };
   // Every numeric control uses a neutral value of 1. Bounds, UI and storage share one schema.
   const SCULPT_GROUPS = {
     "body":[["height","身高",0.84,1.18,"矮","高"],
@@ -12,8 +42,11 @@
       ["waist","腰围",0.72,1.26,"收腰","宽松"],
       ["hips","胯宽",0.82,1.22,"窄","宽"],
       ["seat","臀部轮廓",0.68,1.38,"平缓","圆翘"],
-      ["thigh","腿围",0.81,1.22,"纤细","饱满"]],
-    "head":[["headSize","头部大小",0.88,1.14,"小","大"],
+      ["thigh","腿围",0.81,1.22,"纤细","饱满"],
+      ["neck","颈长",.85,1.28,"短","长"],
+      ["handSize","手掌",.84,1.1,"小","大"],
+      ["footSize","脚掌",.86,1.12,"小","大"]],
+    "head":[["headSize","头部大小",0.8,1.14,"小","大"],
       ["headWidth","头宽",0.88,1.12,"窄","宽"],
       ["headDepth","后脑与面部纵深",0.85,1.15,"浅","深"],
       ["cheeks","脸颊",0.8,1.2,"清瘦","圆润"],
@@ -26,7 +59,11 @@
       ["eyeLevel","眼睛高度",0.84,1.16,"低","高"],
       ["eyeTilt","眼尾倾角",0.7,1.3,"下垂","上扬"],
       ["browHeight","眉眼间距",0.7,1.3,"近","远"],
-      ["gaze","视线偏移",0.5,1.5,"向左","向右"]],
+      ["gaze","视线偏移",0.5,1.5,"向左","向右"],
+      ["eyeOpen","眼睑开合",.65,1.25,"低垂","明亮"],
+      ["irisSize","瞳孔大小",.78,1.16,"小","大"],
+      ["lashWidth","眼线厚度",.66,1.38,"细","粗"],
+      ["browWidth","眉毛厚度",.65,1.4,"细","粗"]],
     "mouth":[["noseSize","鼻子大小",0.7,1.33,"小","大"],
       ["noseLevel","鼻子高度",0.8,1.2,"低","高"],
       ["mouthSize","嘴巴大小",0.68,1.35,"小","大"],
@@ -37,7 +74,7 @@
   const CHARACTER_DEFAULTS = Object.freeze({
     ...Object.fromEntries(fields.map(([key])=>[key,1])),
     faceShape: "round", skinColor: "#fac09b",
-    hair:"", features:"", expression:"", outfit:"", shoes:"",
+    ...suit(""),
   });
   const CHARACTER_RANGES = Object.freeze(Object.fromEntries(fields.map(([key,,min,max])=>[key,[min,max]])));
   const CHARACTER_OPTIONS = Object.freeze({ faceShape: ["round","oval","softSquare","wide"] });
@@ -53,7 +90,13 @@
     }
     if (CHARACTER_OPTIONS.faceShape.includes(source.faceShape)) result.faceShape = source.faceShape;
     if (typeof source.skinColor === "string" && /^#[0-9a-f]{6}$/i.test(source.skinColor)) result.skinColor = source.skinColor.toLowerCase();
-    for (const slot of DRESS_SLOTS) if (["A","B","C"].includes(source[slot])) result[slot]=source[slot];
+    for(const slot of DRESS_SLOTS){
+      const parent=CATALOG[slot][5];
+      const legacy=parent && source[parent];
+      const value=Object.hasOwn(source,slot)?source[slot]:
+        (!extras[slot]||extras[slot]===legacy?legacy:"");
+      if(variants.includes(value))result[slot]=value;
+    }
     return result;
   }
 
@@ -68,7 +111,7 @@
   const storageKey = "guest.clay-body.v1";
   const listeners = new Set();
   const source = Math.random().toString(36).slice(2);
-  let current = normalizeCharacterParameters(Object.fromEntries(DRESS_SLOTS.map(k=>[k,"A"])));
+  let current = normalizeCharacterParameters({...proportions.classic,...suit("A")});
   let revision = -1, writer = "";
   let channel = null, addressTimer;
   let stored = false;
@@ -170,7 +213,7 @@
   window.addEventListener("pagehide", () => { if (!stored) syncAddress(); });
 
   Object.assign(Guest, {
-    SCULPT_GROUPS, DRESS_SLOTS, CHARACTER_DEFAULTS, CHARACTER_OPTIONS, CHARACTER_RANGES, CHARACTER_COLORS,
+    CATALOG,suit,proportions,SCULPT_GROUPS, DRESS_SLOTS, CHARACTER_DEFAULTS, CHARACTER_OPTIONS, CHARACTER_RANGES, CHARACTER_COLORS,
     normalizeCharacterParameters, randomCharacterParameters, readCharacterParameters,
     getCurrentCharacter, setCurrentCharacter, onCharacterChange, characterSnapshot, receiveCharacter,
   });

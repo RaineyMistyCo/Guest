@@ -16,9 +16,10 @@
       if(mode!==lastMode) {
         gesture=0;lastMode=mode;previousYaw=yaw;
       }
-      if(mode==="still") {
+      if(mode==="still" || mode==="portrait") {
         for(const k of Object.keys(state)) state[k]=0;
-        state.active=false;
+        state.active=mode==="portrait";
+        if(state.active) Object.assign(state,{portrait:1,look:-.248,nod:0,tilt:0,lean:0,wind:-.32*p.hairFlow,skirt:-.57});
         velocity=0;
         previousYaw=yaw;
         return;
@@ -32,6 +33,7 @@
       const turn=mode==="look"?Math.sin(gesture*1.22)*.46:.075*sin(t*.92)+.04*sin(t*1.79);
       const wavePhase=gesture%4.9;
       const salute=mode==="wave"?ramp(0,.78,wavePhase)*(1-ramp(2.72,3.58,wavePhase)):0;
+      s.portrait=0;
       s.active=true;
       const gaze=mode==="look" ? sin(gesture*1.22+.31) :
         .48*Math.tanh(5*sin(t*1.13))+.22*sin(t*2.14)-.22*s.wave;
@@ -75,6 +77,15 @@
         joints[i+1].rotation.z=lift*1.15+.14*(i===5?s.hand:0);
         joints[i+1].rotation.x-=.26*lift;
         joints[i+2].rotation.z=i===5?s.hand*.48:0;
+        if(s.portrait){
+          joints[i].rotation.x+=side*.092;
+          joints[i].rotation.z+=side*(i===5?-.082:.112);
+          joints[i+1].rotation.z+=side*.022;
+          joints[i+3].rotation.z+=i===5?-.04:-.133;
+          joints[i+3].rotation.x+=side*.048;
+          joints[i+5].rotation.y+=i===5?.41:-.77;
+          joints[i+5].rotation.z+=i===5?.04:.133;
+        }
       }
     }
     return {state,sample,apply};

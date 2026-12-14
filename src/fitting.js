@@ -11,14 +11,15 @@
   // Length is allocated between skeletal landmarks. Neither foot height nor
   // skull size changes with stature. Moving the pelvis redistributes length.
   function vertical(y,p) {
+    const neck=(p.neck-1)*83*(1-ramp(350,391,y));
     const gain=676*(p.height-1), redistribute=153*(p.legLength-1)*p.height;
     const pelvis=.685*gain+redistribute;
-    if(y<=350) return (676+gain+(350-y)*p.headSize*faceRatio(p)+
+    if(y<=350) return (676+gain+neck+(350-y)*p.headSize*faceRatio(p)+
       (p.chin-1)*60*bell(y,343,76)*p.headSize)*unit;
-    if(y<391) return (1026-y+gain+(p.chin-1)*60*bell(350,343,76)*p.headSize*(1-ramp(350,391,y)))*unit;
+    if(y<391) return (1026-y+gain+neck+(p.chin-1)*60*bell(350,343,76)*p.headSize*(1-ramp(350,391,y)))*unit;
     if(y<=621) return (1026-y+mix(gain,pelvis,(y-391)/230))*unit;
     if(y<=781) return (1026-y+pelvis*mix(1,.485,(y-621)/160))*unit;
-    return (1026-y+.485*pelvis*max(0,(949-y)/168))*unit;
+    return ((1026-y)*(1+(p.footSize-1)*ramp(864,949,y))+.485*pelvis*max(0,(949-y)/168))*unit;
   }
 
   // Hand length is independent of the leg-to-torso ratio. The forearm
@@ -26,7 +27,7 @@
   function armHeight(y,p){
     const shoulder=vertical(416,p);
     const reach=(min(y,590)-416)*(1+.68*(p.height-1));
-    return shoulder-unit*(reach+max(0,y-590));
+    return shoulder-unit*(reach+max(0,y-590)*p.handSize);
   }
   const armWeight=(u,y)=>y>=670?0:ramp(380,421,y)*
     ramp(-14,13,u-59-max(0,min(625,y)-462)*.42);
@@ -53,13 +54,18 @@
     const scale=unit*p.headSize;
     let X=x*sx,Z=z*sz+lift;
     let Y=vertical(y,p);
+    // Butter-soft cheek planes, a shallow eye socket and a round chin.
+    if(!hair && !earring){
+      Z+=face*(5*cheekMix-3*bell(y,226,40)*bell(u,64,62)+5*bell(y,311,46)*bell(u,0,85));
+      X*=1-.094*jaw*face;
+    }
     if(hair) {
       // Roots follow the cranium. Outside the hairline only the excess
       // above a scalp ellipsoid is styled, preserving a minimum air gap.
       const radius=sqrt((x/151)**2+((y-203)/153)**2+(z/152)**2);
       const volume=(p.hairVolume-1)*ramp(1.01,1.29,radius);
       X*=1+volume*.26; Z*=1+volume*.25;
-      Y=unit*676*p.height+(350-y)*scale*faceRatio(p)
+      Y=unit*(676*p.height+(p.neck-1)*83)+(350-y)*scale*faceRatio(p)
         +scale*((p.chin-1)*40*bell(y,343,76)+max(0,180-y)*volume*.24);
       if(y>240 && !earring) {
         const gap=ramp(240,338,y)*ramp(80,146,u);
@@ -102,7 +108,7 @@
       const clearance=max(0,29*hip+16*leg+14*(p.waist-1))*ramp(415,571,y);
       const wrist=ramp(570,616,y);
       const reach=shoulder*50*(1-.56*ramp(425,612,y))+fat*(39+26*ramp(420,610,y))+clearance;
-      const mass=.61*fat*(1-.53*ramp(537,609,y));
+      const mass=(p.handSize-1)*wrist+.61*fat*(1-.53*ramp(537,609,y));
       X=mix(X,x+side*(reach+(u-mix(center,181,wrist))*mass),arm);
       Z=mix(Z,z+(z-19*ramp(487,611,y))*mass,arm);
     }
@@ -110,7 +116,7 @@
       const foot=ramp(840,950,y);
       const center=57+11*ramp(641,781,y)+20*ramp(780,948,y)+8*ramp(955,1000,y);
       const gain=leg*(1-.65*ramp(701,876,y))+.59*fat;
-      const width=mix(gain,.16*fat,foot);
+      const width=mix(gain,.16*fat+p.footSize-1,foot);
       const shift=mix(30*fat+33*hip+17*leg,13*fat+9*hip,foot);
       const outward=shift+(u-center)*width;
       const legX=x+side*outward*ramp(0,29,u);
@@ -126,8 +132,16 @@
     return out.set(unit*X,arm?mix(height,armHeight(y,p),arm):height,unit*Z);
   }
 
-  // Retain each detail's signed relief above the template face. Move its
-  // anchor in surface coordinates, then intersect the modified face again.
+  // Use the same almond contour when drafting the lashes and fitting the gaze.
+  function eyeContour(id,u){
+    const s=max(0,Math.sin(Math.PI*u)), a=id==="A", b=id==="B";
+    const corner=235-(a?1:b?5:9)*u;
+    const top=corner-(a?28:b?26:13)*s**.74;
+    return [top,(a?46:b?43:28)*s**.57];
+  }
+  const woodlandLid=u=>eyeContour("A",u)[0];
+  const woodlandBrow=u=>181-9*Math.sin(Math.PI*u)-3*u;
+  // Reproject the signed relief of each feature onto the modified face.
   function project(data,i,p,out,closed=false,gaze=p.gaze) {
     const x=data.xyz[i],y=data.xyz[i+1],z=data.xyz[i+2];
     const part=data.regions[i/3], side=sign(x), u=abs(x);
@@ -151,7 +165,9 @@
       let t=(u-67)/34;
       X=side*(center+(u-67)*scale/eyeShape);
       if(part==="brow") {
-        Y=height+(y-233)*(.78+.22*scale)-(p.browHeight-1)*58-tilt*t*.55;
+        const middle=p.brows==="A"?woodlandBrow((u-35)/62):(p.brows==="B"?171:183)
+          -Math.sin(Math.PI*(u-35)/62)*(p.brows==="C"?6:13)-(u-35)/62*(p.brows==="C"?9:2);
+        Y=height+(middle+(y-middle)*p.browWidth-233)*(.78+.22*scale)-(p.browHeight-1)*58-tilt*t*.55;
       } else {
         const squint=(p.smile-1)*.15;
         const blink=closed?1:0;
@@ -161,23 +177,20 @@
           // Ease gaze to zero at the lash corners instead of clipping the pupil.
           // Preserve normalised height within the almond opening as the
           // pupil travels. The glint and iris use the same lid boundary.
-          const arc=Math.pow(max(0,Math.cos(Math.PI*t*.5)),.79);
-          const next=t+side*.43*(gaze-1)*max(0,1-t*t);
-          const arc2=Math.pow(max(0,Math.cos(Math.PI*next*.5)),.79);
-          const slope=p.features==="C"?6.5:4.5, rise=p.features==="C"?9:20;
-          const top=11-slope*(1+t)-rise*arc;
-          const newTop=11-slope*(1+next)-rise*arc2;
-          const distance=(y-233-top)/max(.05,arc);
-          v=(newTop+distance*arc2)*(1-squint);
+          const next=min(.995,max(-.995,t*p.irisSize+side*.47*(gaze-1)*max(0,1-t*t)));
+          const [top,span]=eyeContour(p.features,(t+1)/2);
+          const [newTop,newSpan]=eyeContour(p.features,(next+1)/2);
+          v=(newTop-233+(y-top)*newSpan/max(.05,span))*(1-squint);
           t=next;
           X=side*(center+t*34*scale/eyeShape);
         }
         if(part==="lid") {
           const f=min(1,max(0,(u-33)/68));
-          const top=244-(p.features==="C"?13:9)*f-(p.features==="C"?9:20)*Math.sin(Math.PI*f)**.79;
-          v=mix(v,settled+(y-top)*.63,blink);
+          const [top]=eyeContour(p.features,f);
+          v+=(y-top)*(p.lashWidth-1);
+          v=mix(v,settled+(y-top)*.63*p.lashWidth,blink);
         } else v=mix(v,settled,blink);
-        Y=height+v*scale*eyeShape-tilt*t;
+        Y=height+v*p.eyeOpen*scale*eyeShape-tilt*t;
         if(closed && part!=="lid") d=-2;
       }
     }
@@ -186,5 +199,5 @@
     out.z+=unit*d*p.headSize;
     return out;
   }
-  Guest.fitModel={unit,shape,vertical,skinHeight,project,ramp};
+  Guest.fitModel={unit,shape,vertical,skinHeight,project,eyeContour,woodlandLid,woodlandBrow,ramp};
 })();
