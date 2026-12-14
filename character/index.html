@@ -43,7 +43,6 @@
           <div class="modes" role="group" aria-label="编辑模式">
             <button type="button" aria-pressed="true" data-mode="wear">装扮</button>
             <button type="button" aria-pressed="false" data-mode="body">素体</button>
-            <button type="button" aria-pressed="false" data-mode="head">头型</button>
           </div>
           <button id="reset" type="button">重置本页</button>
         </div>
@@ -57,6 +56,7 @@
         </template>
         <div class="edit-tools">
           <div class="sub-tabs" role="group" aria-label="调节区域"></div>
+          <button type="button" id="preview-body" hidden title="仅在当前预览中隐藏衣服和鞋袜，不更改装扮存档">隐藏衣鞋</button>
         </div>
         <section id="options" class="options" aria-label="造型参数"></section>
         <p class="editor-note">更改自动保存，并同步到主世界</p>

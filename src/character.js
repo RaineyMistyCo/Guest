@@ -19,7 +19,7 @@
 
   const {shape,skinHeight}=Guest.fitModel;
   const bodyKeys=Guest.SCULPT_GROUPS.body.map(([key])=>key);
-  const headKeys=["neck","faceShape","headSize","headWidth","headDepth","cheeks","jaw","chin"];
+  const headKeys=["neck","headSize"];
 
   // Two neighbouring transforms per vertex. The shoulder/hip transitions
   // fade into the trunk before the elbow and knee rotations begin.
@@ -123,8 +123,8 @@
       if (onlyLength) {
         if(bodyChange)for(let i=0;i<points.length;i+=3) {
           const y=points[i+1];
-          // A short torso also broadens the transition around the waist.
-          if(y>=350 && y<630)shape(points[i],y,points[i+2],p,point).toArray(rest,i);
+          // Re-evaluate waist transitions and the local rise of the instep.
+          if((y>=350 && y<630) || y>949)shape(points[i],y,points[i+2],p,point).toArray(rest,i);
           else rest[i+1]=skinHeight(points[i],y,p);
         }
       } else if(headChange || bodyChange) {
@@ -149,7 +149,7 @@
       const height=shape(0,p.hair?-12:56,0,p,point).y;
       const headExtent=(height-(676*p.height+83*(p.neck-1))*unit)/2;
       const headWidth=Math.max(shape(p.hair?239:174,267,0,p,point).x*2,
-        unit*p.headSize*p.headDepth*304);
+        unit*p.headSize*304);
       metrics={ height, headCenter:height-headExtent, headExtent, headWidth,
         width: Math.max(headWidth,shape(230,631,0,p,point).x*2) };
       standing=false;

@@ -9,9 +9,6 @@
   } = Guest;
   const $ = selector => document.querySelector(selector);
 
-  const names = {
-    faceShape: { round: "柔圆脸", oval: "鹅蛋脸", softSquare: "圆角脸", wide: "饱满脸" },
-  };
   const colorNames = { skin: ["白杏","蜜桃","陶杏","蜂蜜","栗子","可可"] };
 
   try {
@@ -32,10 +29,25 @@
     const pages={
       wear:[["樱桃套装",[]]],
       body:[["比例",groups.body.slice(0,4)],["曲线",groups.body.slice(4,9)],["细节",groups.body.slice(9)],["肤色",[]]],
-      head:[["脸型",groups.head.slice(0,3)],["轮廓",groups.head.slice(3,6)]],
     };
     let framing = "show";
     let pendingRebuild = false;
+    const previewButton=$("#preview-body");
+    let hideClothes=false;
+    function updatePreviewButton(){
+      const available=editor==="body" && (section===1 || section===2) && (parameters.outfit || parameters.shoes);
+      previewButton.hidden=!available;
+      if(!available && hideClothes){
+        hideClothes=false;
+        pendingRebuild=true;
+      }
+      previewButton.textContent=hideClothes?"恢复衣鞋":"隐藏衣鞋";
+    }
+    previewButton.addEventListener("click",()=>{
+      hideClothes=!hideClothes;
+      updatePreviewButton();
+      pendingRebuild=true;
+    });
     let contextLost = false;
     let noticeTimeout;
     const worldWindow = window.opener;
@@ -192,6 +204,7 @@
       pendingRebuild = true;
       updateWorldLink();
       if(editor==="wear")renderPanel();
+      else updatePreviewButton();
       // Preserve focus and pointer capture when external changes arrive.
       for (const input of document.querySelectorAll("#options input[data-param]")) {
         const key = input.dataset.param;
@@ -220,7 +233,6 @@
     $("#reset").addEventListener("click",()=>{
       const patch=Object.fromEntries(pages[editor][section][1].map(([k])=>[k,1]));
       if(editor==="wear")Object.assign(patch,allParts(true));
-      if(editor==="head" && section===0) patch.faceShape=CHARACTER_DEFAULTS.faceShape;
       if(editor==="body" && section===3) patch.skinColor=CHARACTER_DEFAULTS.skinColor;
       setParameters({...parameters,...patch});
       renderPanel();
@@ -235,21 +247,13 @@
       return `<div class="field range-field"><label class="field-heading" for="param-${key}"><span>${label}</span><output for="param-${key}" data-output="${key}">${formatValue(key, parameters[key])}</output></label><input id="param-${key}" data-param="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${parameters[key]}" /><div class="range-ends"><span>${left}</span><span>${right}</span></div></div>`;
     }
 
-    function choices(label, key, preview = "") {
-      const compact = preview ? "" : " compact";
-      const buttons = Object.entries(names[key]).map(([value, title]) => {
-        const sample = preview ? `<span class="${preview}-preview ${value}" aria-hidden="true"></span>` : "";
-        return `<button type="button" class="choice" data-param="${key}" data-value="${value}" aria-pressed="${parameters[key] === value}">${sample}<span>${title}</span></button>`;
-      }).join("");
-      return `<div class="field"><div class="field-heading">${label}</div><div class="choice-grid${compact}" role="group" aria-label="${label}">${buttons}</div></div>`;
-    }
-
     function colors(label, key, palette) {
       const buttons = CHARACTER_COLORS[palette].map((color, i) => `<button type="button" class="swatch" data-param="${key}" data-value="${color}" style="--swatch:${color}" aria-label="${colorNames[palette][i]}" title="${colorNames[palette][i]}" aria-pressed="${parameters[key] === color}"></button>`).join("");
       return `<div class="field"><div class="field-heading">${label}</div><div class="swatches" role="group" aria-label="${label}">${buttons}</div><label class="custom-color" for="param-${key}"><span>也可以选一个自己的颜色</span><input id="param-${key}" type="color" data-param="${key}" value="${parameters[key]}" aria-label="自选${label}" /></label></div>`;
     }
 
     function renderPanel(){
+      updatePreviewButton();
       $(".edit-tools").style.display=editor==="wear"?"none":"";
       if(editor==="wear"){
         $("#options").innerHTML='<h2 class="collection">樱桃套装</h2>'+Object.entries(wear).map(([key,[label,image]])=>
@@ -259,12 +263,12 @@
         $("#random-button span").textContent=Object.keys(wear).some(k=>parameters[k])?"查看素体":"穿上套装";
         return;
       }
+      $("#random-button span").textContent="随机体型";
       const [,fields]=pages[editor][section];
       $(".sub-tabs").innerHTML=pages[editor].map(([label],i)=>
         '<button type="button" data-section="'+i+'" aria-pressed="'+(i===section)+'">'+label+'</button>'
       ).join("");
-      const lead=editor==="head" && section===0?choices("脸型","faceShape","face"):
-        editor==="body" && section===3?colors("黏土颜色","skinColor","skin"):"";
+      const lead=section===3?colors("黏土颜色","skinColor","skin"):"";
       $("#options").innerHTML=(editor==="body" && section===0 ? $("#presets").innerHTML : "")+lead+fields.map(([k,name,lo,hi,a,b])=>range(name,k,lo,hi,.01,a,b)).join("");
       markSize();
       $("#options").scrollTop=0;
@@ -315,9 +319,8 @@
     for(const mode of document.querySelectorAll("[data-mode]")) mode.addEventListener("click",()=>{
       if(mode.dataset.mode===editor)return;
       editor=mode.dataset.mode; section=0;
-      $("#random-button span").textContent=({body:"随机体型",head:"随机头型"})[editor];
       if(framing!=="sheet"){
-        selectFrame(editor==="head"?"face":editor==="wear"?"show":"body");
+        selectFrame(editor==="wear"?"show":"body");
       }
       renderPanel();
       pendingRebuild=true;
@@ -326,14 +329,9 @@
     $("#random-button").addEventListener("click", () => {
       if(editor==="wear"){
         setParameters({...parameters,...allParts(!Object.keys(wear).some(k=>parameters[k]))});
-      } else if(editor==="body"){
+      } else {
         const random=randomCharacterParameters();
         setParameters({...parameters,...Object.fromEntries(groups.body.map(([k])=>[k,random[k]]))});
-      } else {
-        const fields=groups.head;
-        const patch=Object.fromEntries(fields.map(([k,,lo,hi])=>[k,Math.round((lo+(hi-lo)*(.14+.72*Math.random()))*100)/100]));
-        if(editor==="head") patch.faceShape=Guest.CHARACTER_OPTIONS.faceShape[Math.floor(Math.random()*4)];
-        setParameters({...parameters,...patch});
       }
       renderPanel();
     });
@@ -516,7 +514,9 @@
       viewKey=key;
       if (pendingRebuild) {
         flushEdit();
-        character.setParameters(parameters);
+        // This is a local fitting view. Storage and the world always see
+        // the original outfit choices, including during a slider drag.
+        character.setParameters(hideClothes ? {...parameters,outfit:false,shoes:false} : parameters);
         metrics = character.getMetrics();
         pendingRebuild = false;
       }

@@ -13,13 +13,17 @@
 
 ## 角色工作台
 
-双击 character/index.html 或从主世界进入。装扮页默认穿上樱桃套装，可以分别切换短发、五官、服装与挎包、鞋袜，或用左下角按钮切换整套。点击缩略图查看 character/references/ 内的完整参考图。素体页可选择软萌、经典、修长三种比例，调节身材和肤色。头型页可编辑基础头部轮廓。拖动旋转，滚轮缩放，支持三视图、关节显示、动作预览和保存图片。
+双击 character/index.html 或从主世界进入。装扮页默认穿上樱桃套装，可以分别切换短发、五官、服装与挎包、鞋袜，或用左下角按钮切换整套。点击缩略图查看 character/references/ 内的完整参考图。素体页可选择软萌、经典、修长三种比例，调节身材和肤色。拖动旋转，滚轮缩放，支持三视图、关节显示、动作预览和保存图片。
 
-主世界和工作台共用 17 个关节和 CPU 蒙皮。src/body-surface.js 生成基础网格，src/fitting.js 负责塑形，src/motion.js 和 src/character.js 驱动动作。src/character-parameters.js 管理参数与本地存档，旧记录保留原有身材、头型和肤色，未指定的装扮默认启用。
+主世界和工作台共用 17 个关节和 CPU 蒙皮。src/body-surface.js 生成基础网格，src/fitting.js 负责塑形，src/motion.js 和 src/character.js 驱动动作。src/character-parameters.js 管理参数与本地存档，旧记录保留身材和肤色，忽略旧脸型设置，统一使用默认圆脸。头部大小随三种素体预设变化，未指定的装扮默认启用。
 
 character/wardrobe.js 用截面、曲线扫掠和贴合脸部的网格创建四组部件。hair、features、outfit、shoes 是独立布尔参数。服装和鞋袜会临时隐藏遮挡区域的素体三角形，关闭后恢复。工作台和主世界共用关节矩阵，前者使用精细网格，后者降低采样密度。裙摆使用随步态变化的形变，未做布料碰撞模拟。参考图仅用于装扮页预览，模型不需要加载图片。
 
 运行 node tests/fit.cjs 检查两种精度下的比例、动作、网格和还原。
+
+在「素体」的「曲线」或「细节」页可点击「隐藏衣鞋」检查轮廓，两页之间切换会保留预览。切换到其他页或点击「恢复衣鞋」会还原装扮。该开关只作用于工作台，不会写入存档，也不会同步到主世界。
+
+胸部、胯宽和臀部的截面位移定义在 src/fitting.js。每个截面记录设计图高度以及滑杆两端的位移，100% 沿用中性形状。脚掌从踝关节以下分别改变前掌、足背和足跟，脚踝的高度由身高和骨架决定。衣鞋与素体共用变形函数，裙摆按布料垂落方向放宽。
 
 ## 模型结构
 
@@ -27,7 +31,7 @@ character/wardrobe.js 用截面、曲线扫掠和贴合脸部的网格创建四�
 工作台和主世界共用同一份模型及动作代码。所有脚本以普通浏览器脚本顺序加载，依赖随项目提供的 Three.js（许可证见 `vendor/LICENSE.three.txt`）。部署时请包含 `index.html`、`src/`、`character/` 和 `vendor/`。
 
 - `body-surface.js` 使用设计图坐标建立横截面，融合头、耳、颈、躯干、手臂、拇指、腿和足部的隐式曲面。Surface Nets 生成连续网格，首次创建后缓存模板。工作台使用完整精度，主世界传入第三个参数 `{worldView:true}` 使用远景网格。两者共用形体参数和关节，各自的顶点顺序稳定，跨精度不能直接复用顶点索引。
-- `character.js` 在固定顶点顺序上调整比例和脸型。模型面向本地 +Z，站姿脚底位于 Y=0。通过关节层级、逆绑定矩阵和顶点权重进行 CPU 蒙皮。
+- `character.js` 在固定顶点顺序上调整身材比例。模型面向本地 +Z，站姿脚底位于 Y=0。通过关节层级、逆绑定矩阵和顶点权重进行 CPU 蒙皮。
 - 关节中轴为 Hips → Spine → Chest → Neck → Head。左右手臂分别由 Chest 连接 Shoulder → Elbow → Wrist，左右腿由 Hips 连接 Hip → Knee → Foot。左右以角色自身为准，名称前缀为 Left 或 Right。关节连接参考 SVG，位置按 PNG 的站姿调整。
 - `Guest.createCharacter(scene, parameters)` 返回的对象提供 `root`、`body`、`joints`、`setParameters()`、`getParameters()`、`getMetrics()`、`update()` 和 `dispose()`。调用 `getRestPositions()` 可取得当前体型静止姿态下的局部顶点副本。对应三角形索引在 `body.geometry.index`，实时变形后的顶点在 `body.geometry.attributes.position`。计算世界坐标时需应用 `body.matrixWorld`。
 - `Guest.getCurrentCharacter()`、`Guest.setCurrentCharacter(parameters)`、`Guest.onCharacterChange(listener)` 管理共享状态。更新外观会保留角色的根节点、网格、位置和运动状态。

@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const {Guest,THREE}=window;
-  const {shape,vertical,unit,ramp}=Guest.fitModel;
+  const {shape,vertical,unit,ramp,sculptTorso,sculptFoot}=Guest.fitModel;
   const {sin,cos,PI,abs,max,min,sign,pow}=Math;
   const tau=2*PI, mix=(a,b,t)=>a+(b-a)*t;
   const soft=(a,e)=>sign(a)*pow(abs(a),e);
@@ -567,7 +567,7 @@
     }
     if(region==="shoe"){
       shape(s*88,949,-12,p,v);
-      const size=p.footSize+.16*fat;
+      const size=1+.16*fat;
       v.x+=unit*(x-s*88)*size;
       v.y=vertical(y,p);
       v.z+=unit*(z+12)*size;
@@ -577,15 +577,14 @@
         v.x+=unit*t*((x-s*88)*(ankle-size)-s*5);
         v.z+=unit*t*(z+12)*(ankle-size);
       }
-      return v;
+      return sculptFoot(v,x,y,z,p);
     }
     const belt=ramp(427,490,y),flare=ramp(514,680,y);
     const width=1+.56*fat+.54*(p.shoulders-1)*(1-belt)+
-      .63*(p.waist-1)*belt*(1-flare)+flare*(.43*(p.hips-1)+.26*(p.thigh-1));
-    const depth=1+.57*fat+.42*(p.waist-1)*belt*(1-flare)+
-      .36*(p.chest-1)*ramp(382,450,y)*(1-belt)*ramp(0,50,z)+
-      .27*flare*(p.hips-1)+.27*(p.seat-1)*flare*ramp(0,65,-z);
-    return v.set(unit*x*width,vertical(y,p),unit*z*depth);
+      .63*(p.waist-1)*belt*(1-flare)+flare*.26*(p.thigh-1);
+    const depth=1+.57*fat+.42*(p.waist-1)*belt*(1-flare);
+    v.set(unit*x*width,vertical(y,p),unit*z*depth);
+    return sculptTorso(v,x,y,z,p,0,true);
   }
   function weights(region,x,y){
     if(region==="face"||region==="eye")return [4,4,0];
@@ -661,7 +660,7 @@
     }
     function fit(next){
       const refitHair=!p || p.hair!==next.hair ||
-        ["height","neck","faceShape","headSize","headWidth","headDepth","cheeks","jaw","chin"].some(k=>p[k]!==next[k]);
+        ["height","neck","headSize"].some(k=>p[k]!==next[k]);
       if(!p || next.outfit!==p.outfit || next.shoes!==p.shoes){
         p=next;mask();
       }

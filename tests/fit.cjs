@@ -24,8 +24,15 @@ const position=(x,y,z,p,region)=>shape(x,y,z,normalize(p),new THREE.Vector3(),re
 const same=(a,b)=>assert(Math.abs(a-b)<1e-6,a+" != "+b);
 assert(THREE.ShaderMaterial && THREE.WebGLRenderTarget);
 const limits=high=>Object.fromEntries(Object.entries(Guest.CHARACTER_RANGES).map(([k,r])=>[k,r[+high]]));
-const compact={...limits(true),height:.84,waist:.72,shoulders:.81,chin:.78};
-const long={...limits(false),height:1.18,shoulders:1.19,chin:1.22};
+const compact={...limits(true),height:.84,waist:.72,shoulders:.81};
+const long={...limits(false),height:1.18,shoulders:1.19};
+assert(!("head" in Guest.SCULPT_GROUPS));
+for(const preset of Object.values(Guest.proportions)){
+  const legacy={...preset,faceShape:"wide",headWidth:1.12,headDepth:.85,cheeks:1.2,jaw:.75,chin:1.22};
+  assert.deepEqual(normalize(legacy),normalize(preset));
+  same(normalize(preset).headSize,preset.headSize);
+}
+same(normalize({headSize:1.14}).headSize,Guest.proportions.classic.headSize);
 assert.equal(normalize({waist:-100}).waist,.72);
 assert(position(0,445,75,{chest:1.3}).z>position(0,445,75,{}).z);
 assert(position(0,616,-72,{seat:1.3}).z<position(0,616,-72,{}).z);
@@ -36,11 +43,48 @@ for(const spec of [compact,long,limits(true),limits(false),{}]){
   const p=normalize(spec);
   for(let y=56;y<1026;y++) assert(vertical(y,p)>vertical(y+1,p),"inverted height near "+y);
   same(vertical(1026,p),0);
-  same(vertical(949,p),77*unit*p.footSize);
+  same(vertical(949,p),77*unit);
   same(position(180,605,0,p).y-position(180,654,0,p).y,49*unit*p.handSize);
   same(vertical(150,p),vertical(150,normalize({...p,legLength:1})));
-  same(vertical(621,p),vertical(621,normalize({...p,headSize:1})));
+  same(vertical(621,p),vertical(621,normalize({...p,headSize:1.06})));
 }
+// Each slider has a primary measurement and landmarks outside its influence.
+// Sweep all values offered by the UI to catch a reversal near neutral.
+const pointAt=(v,k,n)=>position(...v,{[k]:n});
+const neutral=v=>position(...v,{});
+const controls=[
+  ["chest",[18,453,73],"z",1,[[0,450,-43],[73,416,0],[108,498,22],[0,591,84]]],
+  ["hips",[103,615,2],"x",1,[[181,633,21],[167,594,17],[68,781,4],[88,949,-12]]],
+  ["seat",[43,616,-72],"z",-1,[[0,610,80],[0,435,0],[181,633,21],[68,781,4]]],
+  ["footSize",[96,1004,84],"z",1,[[80,860,-55],[86,917,26],[88,949,-12],[124,947,5]]]
+];
+for(const [key,landmark,axis,direction,fixed] of controls){
+  const [lo,hi]=Guest.CHARACTER_RANGES[key];
+  let last=-Infinity;
+  for(let i=Math.round(lo*100);i<=Math.round(hi*100);i++){
+    const value=i/100;
+    const v=pointAt(landmark,key,value);
+    assert(direction*v[axis]>last,key+" reversed at "+value);
+    last=direction*v[axis];
+    for(const anchor of fixed)same(pointAt(anchor,key,value).distanceTo(neutral(anchor)),0);
+    const opposite=pointAt([-landmark[0],...landmark.slice(1)],key,value);
+    same(v.x,-opposite.x);same(v.y,opposite.y);same(v.z,opposite.z);
+  }
+}
+for(const size of [.86,1,1.12]){
+  const lengthChange=v=>Math.abs(pointAt(v,"footSize",size).z-neutral(v).z);
+  same(pointAt([94,1026,12],"footSize",size).y,0);
+  if(size!==1){
+    assert(lengthChange([96,1004,84])>3*lengthChange([96,1004,-59]));
+    assert((pointAt([142,1001,25],"footSize",size).x-neutral([142,1001,25]).x)*(size-1)>0);
+    assert((pointAt([92,980,66],"footSize",size).y-neutral([92,980,66]).y)*(size-1)>0);
+  }
+}
+// Flatter end shapes must not introduce a dent in the middle of the profile.
+const front=y=>position(0,y,Guest.sectionAt("trunk",y).cz+Guest.sectionAt("trunk",y).rz,{chest:.66}).z;
+assert(front(452)>=Math.min(front(420),front(487)));
+const back=y=>position(0,y,Guest.sectionAt("trunk",y).cz-Guest.sectionAt("trunk",y).rz,{seat:.68}).z;
+assert(back(617)<=Math.max(back(595),back(640)));
 const scene=new THREE.Scene();
 function checkMesh(m){
   for(const a of Object.values(m.geometry.attributes))assert(a.array.every(Number.isFinite),m.name);
@@ -49,6 +93,30 @@ function checkMesh(m){
 for(const worldView of [true,false]){
   const model=Guest.createCharacter(scene,Guest.proportions.classic,{worldView});
   const start=model.getRestPositions();
+  const sized={...Guest.proportions.classic,footSize:1.12,chest:1.38,hips:1.22,seat:1.38};
+  model.setParameters(sized);
+  const target=model.getRestPositions();
+  model.setParameters({...sized,height:.9,legLength:1.15});
+  model.setParameters(sized);
+  assert.deepEqual(model.getRestPositions(),target,"length shortcut changed sculpted feet");
+  model.setParameters(Guest.proportions.classic);
+  assert.deepEqual(model.getRestPositions(),start);
+  const shoes=model.body.children.filter(o=>o.name.startsWith("shoes."));
+  assert(shoes.length>0);
+  function shoeBounds(size){
+    model.setParameters({...Guest.proportions.classic,footSize:size});
+    let toe=-Infinity,floor=Infinity;
+    for(const mesh of shoes){
+      const xyz=mesh.geometry.attributes.position.array;
+      for(let i=0;i<xyz.length;i+=3){
+        toe=Math.max(toe,xyz[i+2]);floor=Math.min(floor,xyz[i+1]);
+      }
+    }
+    return {toe,floor};
+  }
+  const small=shoeBounds(.86),large=shoeBounds(1.12);
+  assert(large.toe>small.toe && Math.abs(large.floor-small.floor)<.0002);
+  model.setParameters(Guest.proportions.classic);
   const hair=model.body.children.find(m=>m.name==="hair.hair");
   assert(hair && !hair.matrixAutoUpdate);
   const {flow,position}=hair.geometry.attributes;

@@ -19,22 +19,15 @@
       ["thigh","腿围",0.81,1.22,"纤细","饱满"],
       ["neck","颈长",.85,1.28,"短","长"],
       ["handSize","手掌",.84,1.1,"小","大"],
-      ["footSize","脚掌",.86,1.12,"小","大"]],
-    "head":[["headSize","头部大小",0.8,1.14,"小","大"],
-      ["headWidth","头宽",0.88,1.12,"窄","宽"],
-      ["headDepth","后脑与面部纵深",0.85,1.15,"浅","深"],
-      ["cheeks","脸颊",0.8,1.2,"清瘦","圆润"],
-      ["jaw","下颌宽度",0.75,1.25,"尖","方"],
-      ["chin","下巴长度",0.78,1.22,"短","长"]]
+      ["footSize","脚掌",.86,1.12,"小","大"]]
   };
   const fields=Object.values(SCULPT_GROUPS).flat();
   const CHARACTER_DEFAULTS = Object.freeze({
     ...Object.fromEntries(fields.map(([key])=>[key,1])),
-    faceShape: "round", skinColor: "#fac09b",
+    headSize: proportions.classic.headSize, skinColor: "#fac09b",
     hair:true, features:true, outfit:true, shoes:true,
   });
   const CHARACTER_RANGES = Object.freeze(Object.fromEntries(fields.map(([key,,min,max])=>[key,[min,max]])));
-  const CHARACTER_OPTIONS = Object.freeze({ faceShape: ["round","oval","softSquare","wide"] });
   const CHARACTER_COLORS = Object.freeze({
     skin: ["#ffe0c2","#fac09b","#df956f","#bc7957","#8d553e","#643e32"],
   });
@@ -45,7 +38,8 @@
     for (const [key,[min,max]] of Object.entries(CHARACTER_RANGES)) {
       if (Number.isFinite(source[key])) result[key] = Math.max(min,Math.min(max,source[key]));
     }
-    if (CHARACTER_OPTIONS.faceShape.includes(source.faceShape)) result.faceShape = source.faceShape;
+    // Only the three body presets set head scale. Discard legacy face edits.
+    if (Object.values(proportions).some(p=>p.headSize===source.headSize)) result.headSize=source.headSize;
     if (typeof source.skinColor === "string" && /^#[0-9a-f]{6}$/i.test(source.skinColor)) result.skinColor = source.skinColor.toLowerCase();
     for(const k of ["hair","features","outfit","shoes"])
       if(typeof source[k]==="boolean")result[k]=source[k];
@@ -56,8 +50,7 @@
     const sample = (a,b) => Math.round(100*(a+Math.random()*(b-a)))/100;
     return { ...getCurrentCharacter(), height: sample(0.87,1.16), build: sample(0.81,1.24),
       shoulders:sample(.92,1.12),waist:sample(.8,1.16),hips:sample(.9,1.12),seat:sample(.83,1.23),
-      legLength:sample(.88,1.13),chest:sample(.83,1.23),thigh:sample(.91,1.1),
-      headSize: sample(0.9,1.12), faceShape: CHARACTER_OPTIONS.faceShape[Math.floor(Math.random()*4)] };
+      legLength:sample(.88,1.13),chest:sample(.83,1.23),thigh:sample(.91,1.1) };
   }
 
   const storageKey = "guest.clay-body.v1";
@@ -165,7 +158,7 @@
   window.addEventListener("pagehide", () => { if (!stored) syncAddress(); });
 
   Object.assign(Guest, {
-    proportions,SCULPT_GROUPS, CHARACTER_DEFAULTS, CHARACTER_OPTIONS, CHARACTER_RANGES, CHARACTER_COLORS,
+    proportions,SCULPT_GROUPS, CHARACTER_DEFAULTS, CHARACTER_RANGES, CHARACTER_COLORS,
     normalizeCharacterParameters, randomCharacterParameters, readCharacterParameters,
     getCurrentCharacter, setCurrentCharacter, onCharacterChange, characterSnapshot, receiveCharacter,
   });
