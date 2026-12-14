@@ -49,6 +49,18 @@ function checkMesh(m){
 for(const worldView of [true,false]){
   const model=Guest.createCharacter(scene,Guest.proportions.classic,{worldView});
   const start=model.getRestPositions();
+  const hair=model.body.children.find(m=>m.name==="hair.hair");
+  assert(hair && !hair.matrixAutoUpdate);
+  const {flow,position}=hair.geometry.attributes;
+  if(worldView)assert.equal(flow,undefined);
+  else assert.equal(flow.count,position.count);
+  assert(hair.geometry.index.array.every(i=>i<position.count));
+  const bindHair=position.array.slice();
+  model.update(.05,0,0,false,"portrait");
+  assert(!hair.matrix.equals(new THREE.Matrix4()));
+  assert.deepEqual(position.array,bindHair);
+  model.update(.05,0,0,false,"still");
+  assert(hair.matrix.equals(new THREE.Matrix4()));
   assert.equal(Object.keys(model.joints).length,17);
   assert.deepEqual(normalize({hair:"A",features:"B",outfit:"C"}),normalize({}));
   for(const spec of [compact,long,limits(true),limits(false),...Object.values(Guest.proportions)]){
@@ -77,6 +89,7 @@ for(const worldView of [true,false]){
   assert.deepEqual(model.getRestPositions(),start);
   model.setParameters(Guest.proportions.classic);
   assert.equal(model.body.geometry.index.count,dressedCount);
+  assert.deepEqual(position.array,bindHair);
   const {index,attributes}=model.body.geometry;
   for(const id of index.array){
     const n=attributes.normal.array,k=id*3;

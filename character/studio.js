@@ -531,7 +531,14 @@
         group.position.x=i*gap;
         const copy=group.children[0];
         copy.position.y=character.body.position.y;
-        if(sheet)copy.children.forEach((mesh,j)=>mesh.visible=character.body.children[j].visible);
+        if(sheet)copy.children.forEach((mesh,j)=>{
+          const source=character.body.children[j];
+          mesh.visible=source.visible;
+          if(!source.matrixAutoUpdate){
+            mesh.matrix.copy(source.matrix);
+            mesh.matrixWorldNeedsUpdate=true;
+          }
+        });
       });
       const margin = Math.min(0.26,Math.max(0.067,(width<=440 ? 50 : 74)/height));
       const half=face ? metrics.headExtent*1.2 : metrics.height*0.5;
