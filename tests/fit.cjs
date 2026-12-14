@@ -83,11 +83,51 @@ for(const size of [.86,1,1.12]){
 // Flatter end shapes must not introduce a dent in the middle of the profile.
 const front=y=>position(0,y,Guest.sectionAt("trunk",y).cz+Guest.sectionAt("trunk",y).rz,{chest:.66}).z;
 assert(front(452)>=Math.min(front(420),front(487)));
-// Sample the actual fused surface, since the trunk ring alone misses the seat.
-function checkSeat(worldView){
+// Sample the fused mesh because separate profile rings omit the hip junction.
+function checkPelvis(worldView){
   const {geometry,points}=Guest.createBodySurface(worldView);
+  // Slice the extracted front surface at Z=78, clear of the leg opening.
+  // Use triangle intersections so both resolutions sample the same X values.
+  function lowerEdge(x,z=78){
+    const ids=geometry.index.array,p=points;
+    let bottom=-Infinity;
+    for(let i=0;i<ids.length;i+=3){
+      const a=3*ids[i],b=3*ids[i+1],c=3*ids[i+2];
+      if(p[a+1]<560 || p[a+1]>700)continue;
+      const dx=p[b]-p[a],dz=p[b+2]-p[a+2],ex=p[c]-p[a],ez=p[c+2]-p[a+2];
+      const det=dx*ez-dz*ex;
+      if(!det)continue;
+      const u=((x-p[a])*ez-(z-p[a+2])*ex)/det;
+      const v=(dx*(z-p[a+2])-dz*(x-p[a]))/det;
+      if(u>=0 && v>=0 && u+v<=1)
+        bottom=Math.max(bottom,p[a+1]+u*(p[b+1]-p[a+1])+v*(p[c+1]-p[a+1]));
+    }
+    assert(Number.isFinite(bottom),"missing front section");
+    return bottom;
+  }
+  const centre=lowerEdge(0);
+  for(const side of [-1,1]){
+    const mid=lowerEdge(side*30),end=lowerEdge(side*56);
+    assert(centre>mid && mid>end,"inverted pelvic curve");
+    assert(centre-end>19 && centre-end<31,"pelvic edge rise");
+    assert(centre-mid<.4*(centre-end),"pointed centre");
+  }
   geometry.dispose();
   const v=new THREE.Vector3();
+  // Both legs should stay distinct even at the narrowest hips and fullest thighs.
+  for(const spec of [Guest.proportions.classic,{hips:.82,thigh:1.22,build:1.28}]){
+    const params=normalize(spec);
+    let left=-Infinity,right=Infinity;
+    for(let i=0;i<points.length;i+=3){
+      const x=points[i],y=points[i+1];
+      if(y<675 || y>700)continue;
+      const at=shape(x,y,points[i+2],params,v).x/unit;
+      if(x<0)left=Math.max(left,at);
+      else right=Math.min(right,at);
+    }
+    assert(right-left>4 && right-left<18,"upper thigh clearance out of range");
+    assert(Math.abs(left+right)<.1,"unbalanced inner thighs");
+  }
   let lastLift=-Infinity;
   for(const seat of [.68,1,1.38]){
     const params=normalize({seat});
@@ -122,7 +162,7 @@ function checkMesh(m){
   assert(m.matrix.elements.every(Number.isFinite));
 }
 for(const worldView of [true,false]){
-  checkSeat(worldView);
+  checkPelvis(worldView);
   const model=Guest.createCharacter(scene,Guest.proportions.classic,{worldView});
   const start=model.getRestPositions();
   const sized={...Guest.proportions.classic,footSize:1.12,chest:1.38,hips:1.22,seat:1.38};

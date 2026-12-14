@@ -67,6 +67,22 @@
     const overlap = Math.max(0,k-Math.abs(a-b));
     return Math.min(a,b)-overlap*overlap/(4*k);
   }
+  // Symmetric lower edge of the front pelvis, in design-sheet units (+Y down).
+  // At 60 units to either side the edge rises 31 units, matching the sketch.
+  // The quadratic sets the central curvature. The quartic lifts the shoulders.
+  function pelvicEdge(x) {
+    const q=(x/60)**2;
+    return 665-31*q*(.8+.2*q);
+  }
+
+  // An elliptical section turns the front into the underside at the edge.
+  // The curved surface joins the trunk and thighs before mesh extraction.
+  function frontPelvis(x,y,z) {
+    const top=pelvicEdge(x)-34;
+    const height=Math.max(0,(y-top)/34);
+    const depth=(z-47)/(38-.0025*x*x);
+    return (Math.sqrt(height*height+depth*depth)-1)*32;
+  }
   const profiles = [skull,trunk,arm,leg].map(profile);
   // Cross sections for clothing anchors share the actual body profiles.
   const rings={trunk:profiles[1],sleeve:profiles[2],leg:profiles[3]};
@@ -82,6 +98,12 @@
     const [head,body,sleeve,thigh] = profiles.map(at => at(y));
     const shoulder = 5 + 31*(1-smooth(414,476,y));
     const hip = 6 + 21*smooth(548,610,y)*(1-smooth(610,690,y));
+    const frontWeight = smooth(557,607,y)*(1-smooth(670,698,y));
+    // Spread the upper corners over the waist-to-hip transition. At the
+    // lower edge the original front profile has full weight on both sides.
+    const sideWeight = smooth(528,607,y)*(1-smooth(670,698,y));
+    const falloffStart = 38+24*smooth(543,607,y);
+    const clearance = 4.5*smooth(604,652,y)*(1-smooth(675,746,y));
     // Round the back of the pelvis before meshing. Recess only the rear of
     // the trunk so that the two mirrored volumes can meet in a soft saddle.
     const above = 1-smooth(530,621,y);
@@ -108,7 +130,18 @@
         }
         d = join(d,hand,shoulder);
       }
-      if (y>525) d = join(d,thigh(x,z-legInset*smooth(0,61,-z)),hip);
+      if (y>525) {
+        // Trim only the inner wall, leaving the leg axis and knee in place.
+        const innerX = x-clearance*(1-smooth(0,54,x));
+        const legField = thigh(innerX,z-legInset*smooth(0,61,-z));
+        d = join(d,legField,hip);
+        if (sideWeight>0 && x<88 && z>0) {
+          const t=smooth(16,55,x);
+          const weight=frontWeight+(sideWeight-frontWeight)*t;
+          const w=weight*(1-smooth(falloffStart,88,x))*smooth(0,32,z);
+          d += w*(join(d,frontPelvis(x,y,z),14)-d);
+        }
+      }
       if (blend>0 && seatY<2 && z<0 && x<140) {
         // Round |x| over six design units to keep the centre normal continuous.
         const dx=(Math.sqrt(x*x+36)-47)/(53-6*above);
@@ -200,8 +233,11 @@
     for (let i=0;i<points.length;i+=3) {
       const x=Math.abs(points[i]), y=points[i+1], z=points[i+2];
       const shade = (cx,cy,cz,rx,ry,rz) => Math.exp(-(((x-cx)/rx)**2+((y-cy)/ry)**2+((z-cz)/rz)**2));
+      // Let the studio lighting describe the front surface. Keep the baked
+      // contact shadow inside the gap and preserve its falloff from behind.
+      const contact=0.30*shade(0,661,0,26,53,43)*(1-.9*smooth(-15,36,z));
       const occlusion=0.50*shade(0,349,0,60,25,72)+0.4*shade(130,264,-14,16,56,38)
-        +0.36*shade(57,467,0,23,71,35)+0.4*shade(0,661,0,26,60,43)
+        +0.36*shade(57,467,0,23,71,35)+contact
         +0.14*shade(161,639,53,12,18,13)+0.25*smooth(1004,1028,y);
       colors.set([1-occlusion,1-occlusion*1.20,1-occlusion*1.32],i);
     }
