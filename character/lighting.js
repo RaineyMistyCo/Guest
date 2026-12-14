@@ -2,9 +2,9 @@
   "use strict";
   const {Guest,THREE}=window;
   Guest.studioLight=scene=>{
-    scene.add(new THREE.HemisphereLight("#fff9f4","#ffdfd4",1.81));
+    scene.add(new THREE.HemisphereLight("#fffaf7","#ffe0da",2.04));
     for(const [color,power,x,y,z] of [
-      ["#fff7ef",1.54,-3,5,4],["#fffcf6",.94,4,2,4],["#fff1de",2.08,2,3,-4]]){
+      ["#fff8f2",1.67,-3,5,4],["#fffdfc",1.05,4,2,4],["#fff1de",2.08,2,3,-4]]){
       const light=new THREE.DirectionalLight(color,power);
       light.position.set(x,y,z);
       scene.add(light);

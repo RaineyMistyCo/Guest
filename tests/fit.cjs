@@ -8,7 +8,7 @@ vm.createContext(env);
 // Include world movement in document order to catch shared names.
 const path=require("node:path");
 const modules=new Set(["vendor/three.min","src/config","src/character-parameters","src/body-surface",
-  "src/fitting","src/motion","src/character","src/movement"]);
+  "src/fitting","src/motion","character/wardrobe","src/character","src/movement"]);
 const entry=fs.readFileSync(path.resolve(__dirname,"../index.html"),"utf8");
 for(const [,mod] of entry.matchAll(/<script defer src="\.\/([^"]+)\.js"/g)){
   if(!modules.delete(mod))continue;
@@ -56,11 +56,27 @@ for(const worldView of [true,false]){
     for(const [mode,speed] of [["portrait",0],["idle",0],["wave",0],["look",0],["walk",2.15],["run",4.1]]){
       for(let j=0;j<5;j++)model.update(.04,0,speed,false,mode);
       checkMesh(model.body);
+      for(const layer of model.body.children)checkMesh(layer);
     }
   }
   model.setParameters(Guest.proportions.classic);
   for(let i=0;i<20;i++)model.update(.05,0,0,false,"still");
   assert.deepEqual(model.getRestPositions(),start);
+  const parts=["hair","features","outfit","shoes"];
+  const dressedCount=model.body.geometry.index.count;
+  for(const part of parts){
+    const layers=model.body.children.filter(mesh=>mesh.name.startsWith(part+"."));
+    assert(layers.length && layers.every(mesh=>mesh.visible));
+    model.setParameters({...Guest.proportions.classic,[part]:false});
+    for(const layer of model.body.children)assert.equal(layer.visible,!layers.includes(layer));
+    model.setParameters(Guest.proportions.classic);
+  }
+  model.setParameters({...Guest.proportions.classic,...Object.fromEntries(parts.map(k=>[k,false]))});
+  assert(model.body.geometry.index.count>dressedCount);
+  assert(model.body.children.every(mesh=>!mesh.visible));
+  assert.deepEqual(model.getRestPositions(),start);
+  model.setParameters(Guest.proportions.classic);
+  assert.equal(model.body.geometry.index.count,dressedCount);
   const {index,attributes}=model.body.geometry;
   for(const id of index.array){
     const n=attributes.normal.array,k=id*3;

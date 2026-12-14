@@ -87,6 +87,7 @@
     body.castShadow=true;
     root.add(body);
     const fullIndex=geometry.index.array;
+    const wardrobe=Guest.createWardrobe(body,points,worldView,updateNormals);
     const bindNormals=new Float32Array(points.length);
     const rest=new Float32Array(points.length);
     const weights=new Float32Array(points.length);
@@ -113,7 +114,8 @@
       material.color.set(p.skinColor);
       const changed=k=>!previous || p[k]!==previous[k];
       const headChange=headKeys.some(changed),bodyChange=bodyKeys.some(changed);
-      if (!headChange && !bodyChange) {
+      const styleChange=["hair","features","outfit","shoes","skinColor"].some(changed);
+      if (!headChange && !bodyChange && !styleChange) {
         return;
       }
       const onlyLength=previous && !headChange &&
@@ -125,7 +127,7 @@
           if(y>=350 && y<630)shape(points[i],y,points[i+2],p,point).toArray(rest,i);
           else rest[i+1]=skinHeight(points[i],y,p);
         }
-      } else {
+      } else if(headChange || bodyChange) {
         for (let i=0;i<points.length;i+=3) {
           const y=points[i+1];
           if(previous && ((y>384 && !bodyChange) || (y<346 && !headChange && !changed("height")))) continue;
@@ -143,9 +145,10 @@
         if (parent>=0) joints[i].position.sub(anchors[parent]);
         inverseBind[i].makeTranslation(-a.x,-a.y,-a.z);
       });
-      const height=shape(0,56,0,p,point).y;
+      wardrobe.fit(p);
+      const height=shape(0,p.hair?-12:56,0,p,point).y;
       const headExtent=(height-(676*p.height+83*(p.neck-1))*unit)/2;
-      const headWidth=Math.max(shape(174,267,0,p,point).x*2,
+      const headWidth=Math.max(shape(p.hair?239:174,267,0,p,point).x*2,
         unit*p.headSize*p.headDepth*304);
       metrics={ height, headCenter:height-headExtent, headExtent, headWidth,
         width: Math.max(headWidth,shape(230,631,0,p,point).x*2) };
@@ -166,6 +169,7 @@
         body.position.y=0;
         geometry.attributes.normal.array.set(bindNormals);
         geometry.attributes.normal.needsUpdate=true;
+        wardrobe.pose(null,motion.state,0,0);
         return;
       }
       root.updateWorldMatrix(true,true);
@@ -184,6 +188,7 @@
         }
         floor=Math.min(floor,output[i+1]);
       }
+      wardrobe.pose(matrices,motion.state,gait,Math.sin(phase)*gait);
       const lift=-floor+(worldView?0.014:0.044)*running*gait*Math.max(0,Math.cos(phase*2));
       body.position.y=lift;
       named.Hips.position.y+=lift;
@@ -230,6 +235,7 @@
         pose();
       },
       dispose(){
+        wardrobe.dispose();
         geometry.dispose(); material.dispose();
         shadow.geometry.dispose(); shadow.material.map.dispose(); shadow.material.dispose();
         root.removeFromParent();

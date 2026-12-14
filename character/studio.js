@@ -25,9 +25,12 @@
   function start() {
     let parameters = readCharacterParameters();
     let skeleton = false;
-    let motion = "idle", editor="body", section=0;
+    let motion = "idle", editor="wear", section=0;
+    const wear={hair:["樱桃短发","hair"],features:["雀斑微笑","face"],outfit:["背带裙与挎包","outfit"],shoes:["玛丽珍鞋袜","shoes"]};
+    const allParts=value=>Object.fromEntries(Object.keys(wear).map(key=>[key,value]));
     const groups=Guest.SCULPT_GROUPS;
     const pages={
+      wear:[["樱桃套装",[]]],
       body:[["比例",groups.body.slice(0,4)],["曲线",groups.body.slice(4,9)],["细节",groups.body.slice(9)],["肤色",[]]],
       head:[["脸型",groups.head.slice(0,3)],["轮廓",groups.head.slice(3,6)]],
     };
@@ -66,10 +69,10 @@
 
     const overlay = $("#bones");
     const ctx = overlay.getContext("2d");
-    const copies = [Math.PI/2,Math.PI].map(angle => {
+    const copies = [-Math.PI/2,Math.PI].map(angle => {
       const group=new THREE.Group();
       group.rotation.y=angle;
-      const mesh=new THREE.Mesh(character.body.geometry,character.body.material);
+      const mesh=character.body.clone();
       group.add(mesh);
       scene.add(group);
       return group;
@@ -188,6 +191,7 @@
       markSize();
       pendingRebuild = true;
       updateWorldLink();
+      if(editor==="wear")renderPanel();
       // Preserve focus and pointer capture when external changes arrive.
       for (const input of document.querySelectorAll("#options input[data-param]")) {
         const key = input.dataset.param;
@@ -215,6 +219,7 @@
 
     $("#reset").addEventListener("click",()=>{
       const patch=Object.fromEntries(pages[editor][section][1].map(([k])=>[k,1]));
+      if(editor==="wear")Object.assign(patch,allParts(true));
       if(editor==="head" && section===0) patch.faceShape=CHARACTER_DEFAULTS.faceShape;
       if(editor==="body" && section===3) patch.skinColor=CHARACTER_DEFAULTS.skinColor;
       setParameters({...parameters,...patch});
@@ -245,6 +250,15 @@
     }
 
     function renderPanel(){
+      $(".edit-tools").style.display=editor==="wear"?"none":"";
+      if(editor==="wear"){
+        $("#options").innerHTML='<h2 class="collection">樱桃套装</h2>'+Object.entries(wear).map(([key,[label,image]])=>
+          `<div class="wear-row"><a href="./references/${image}.png" target="_blank" rel="noopener" title="打开${label}参考图"><img src="./references/${image}.png" alt="${label}参考图"></a>
+          <button type="button" data-part="${key}" aria-pressed="${parameters[key]}">${label}<span></span></button></div>`
+        ).join("")+'<p class="wear-hint">点击缩略图查看完整参考图</p>';
+        $("#random-button span").textContent=Object.keys(wear).some(k=>parameters[k])?"查看素体":"穿上套装";
+        return;
+      }
       const [,fields]=pages[editor][section];
       $(".sub-tabs").innerHTML=pages[editor].map(([label],i)=>
         '<button type="button" data-section="'+i+'" aria-pressed="'+(i===section)+'">'+label+'</button>'
@@ -282,6 +296,13 @@
     });
 
     $("#options").addEventListener("click", event=>{
+      const part=event.target.closest("[data-part]")?.dataset.part;
+      if(part){
+        setParameters({...parameters,[part]:!parameters[part]});
+        renderPanel();
+        $("#options").querySelector('[data-part="'+part+'"]').focus({preventScroll:true});
+        return;
+      }
       const button=event.target.closest("[data-size]");
       if(!button)return;
       setParameters({...parameters,...Guest.proportions[button.dataset.size]});
@@ -296,14 +317,16 @@
       editor=mode.dataset.mode; section=0;
       $("#random-button span").textContent=({body:"随机体型",head:"随机头型"})[editor];
       if(framing!=="sheet"){
-        selectFrame(editor==="head"?"face":"body");
+        selectFrame(editor==="head"?"face":editor==="wear"?"show":"body");
       }
       renderPanel();
       pendingRebuild=true;
       for(const b of document.querySelectorAll("[data-mode]")) b.setAttribute("aria-pressed",b===mode);
     });
     $("#random-button").addEventListener("click", () => {
-      if(editor==="body"){
+      if(editor==="wear"){
+        setParameters({...parameters,...allParts(!Object.keys(wear).some(k=>parameters[k]))});
+      } else if(editor==="body"){
         const random=randomCharacterParameters();
         setParameters({...parameters,...Object.fromEntries(groups.body.map(([k])=>[k,random[k]]))});
       } else {
@@ -325,7 +348,7 @@
     });
     function selectFrame(value) {
       if(value==="show"){
-        yaw=.58;pitch=.056;motion="portrait";
+        yaw=-.54;pitch=.052;motion="portrait";
       }else if(motion==="portrait"){
         yaw=0;pitch=0;motion="still";
       }
@@ -438,7 +461,7 @@
       $("#viewer-error").hidden = true;
     });
 
-    selectFrame("body");
+    selectFrame("show");
     renderPanel();
     updateWorldLink();
     if (worldWindow && !worldWindow.closed) {
@@ -506,7 +529,9 @@
       copies.forEach((group,i)=>{
         group.visible=sheet;
         group.position.x=i*gap;
-        group.children[0].position.y=character.body.position.y;
+        const copy=group.children[0];
+        copy.position.y=character.body.position.y;
+        if(sheet)copy.children.forEach((mesh,j)=>mesh.visible=character.body.children[j].visible);
       });
       const margin = Math.min(0.26,Math.max(0.067,(width<=440 ? 50 : 74)/height));
       const half=face ? metrics.headExtent*1.2 : metrics.height*0.5;

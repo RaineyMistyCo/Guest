@@ -11,11 +11,13 @@
 - `src/movement.js` 根据经过的时间积分移动，并将较长的帧拆开做碰撞检测。镜头根据实际位移连续跟随。系统开启减少动态效果时关闭风车转动、水面动画和滚动时的背景平滑。
 - `src/renderer.js` 沿镜头平移方向对当前帧的背景进行短距离采样，人物周围和界面保持清晰。项目使用的 Three.js 精简包已导出 `WebGLRenderTarget` 和 `ShaderMaterial`，升级时需保留这两个导出。
 
-## 素体工作台
+## 角色工作台
 
-双击 character/index.html 或从主世界进入。素体页可选择软萌、经典、修长三种比例，调节身材和肤色。头型页可编辑基础头部轮廓。拖动旋转，滚轮缩放，支持三视图、关节显示、动作预览和保存图片。
+双击 character/index.html 或从主世界进入。装扮页默认穿上樱桃套装，可以分别切换短发、五官、服装与挎包、鞋袜，或用左下角按钮切换整套。点击缩略图查看 character/references/ 内的完整参考图。素体页可选择软萌、经典、修长三种比例，调节身材和肤色。头型页可编辑基础头部轮廓。拖动旋转，滚轮缩放，支持三视图、关节显示、动作预览和保存图片。
 
-主世界和工作台共用 17 个关节和 CPU 蒙皮。src/body-surface.js 生成基础网格，src/fitting.js 负责塑形，src/motion.js 和 src/character.js 驱动动作。src/character-parameters.js 管理参数与本地存档，读取旧记录时只保留素体字段。
+主世界和工作台共用 17 个关节和 CPU 蒙皮。src/body-surface.js 生成基础网格，src/fitting.js 负责塑形，src/motion.js 和 src/character.js 驱动动作。src/character-parameters.js 管理参数与本地存档，旧记录保留原有身材、头型和肤色，未指定的装扮默认启用。
+
+character/wardrobe.js 用截面、曲线扫掠和贴合脸部的网格创建四组部件。hair、features、outfit、shoes 是独立布尔参数。服装和鞋袜会临时隐藏遮挡区域的素体三角形，关闭后恢复。工作台和主世界共用关节矩阵，前者使用精细网格，后者降低采样密度。裙摆使用随步态变化的形变，未做布料碰撞模拟。参考图仅用于装扮页预览，模型不需要加载图片。
 
 运行 node tests/fit.cjs 检查两种精度下的比例、动作、网格和还原。
 

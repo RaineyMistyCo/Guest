@@ -16,7 +16,7 @@
       if(mode==="still" || mode==="portrait") {
         for(const k of Object.keys(state)) state[k]=0;
         state.active=mode==="portrait";
-        if(state.active) Object.assign(state,{portrait:1,look:-.248,nod:0,tilt:0,lean:0});
+        if(state.active) Object.assign(state,{portrait:1,look:.04,nod:0,tilt:0,lean:0});
         return;
       }
       dt=Math.min(.06,Math.max(0,dt));
@@ -64,12 +64,13 @@
         joints[i+2].rotation.z=i===5?s.hand*.48:0;
         if(s.portrait){
           joints[i].rotation.x+=side*.092;
-          joints[i].rotation.z+=side*(i===5?-.082:.112);
+          joints[i].rotation.z+=side*(i===5?-.082:-.072);
           joints[i+1].rotation.z+=side*.022;
-          joints[i+3].rotation.z+=i===5?-.04:-.133;
-          joints[i+3].rotation.x+=side*.048;
-          joints[i+5].rotation.y+=i===5?.41:-.77;
-          joints[i+5].rotation.z+=i===5?.04:.133;
+          joints[i+3].rotation.z-=side*.046;
+          joints[i+3].rotation.x+=side*.036;
+          joints[i+5].rotation.x-=side*.036;
+          joints[i+5].rotation.y+=i===5?.085:-.115;
+          joints[i+5].rotation.z+=side*.046;
         }
       }
     }

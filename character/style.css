@@ -207,3 +207,17 @@ h1 { font-size: 16px; font-weight: 500; letter-spacing: 2px; margin: 0; }
 #save-photo {background:transparent;color:#526650;font-size:13px; padding:8px 12px; border-radius:10px; border:1px solid #d6d9cd}
 #save-photo:hover {background:#e8eee2}
 @media(max-width:580px) { .header-actions {gap:6px} #save-photo {font-size:12px;padding:5px 8px} }
+
+.collection { font:600 18px "Songti SC",serif; margin:0 0 12px; color:#344b3a; letter-spacing:2px; }
+.wear-row { display:flex; align-items:center; gap:14px; padding:12px 0; border-bottom:1px solid var(--line); }
+.wear-row a { display:block; width:66px; height:60px; border-radius:13px; overflow:hidden; background:#eee3e0; }
+.wear-row img { width:100%; height:100%; object-fit:cover; object-position:0 50%; }
+.wear-row a[href*="face"] img { object-position:center; }
+.wear-row button { display:flex; flex:1; justify-content:space-between; align-items:center; background:transparent; font-size:14px; color:#344b3a; padding:14px 0; }
+.wear-row span { width:36px; padding:3px; border-radius:20px; background:#d4d6ce; }
+.wear-row span:after { content:""; display:block; height:16px; width:16px; background:white; border-radius:100%; }
+.wear-row [aria-pressed=true] span { background:var(--green); }
+.wear-row [aria-pressed=true] span:after { margin-left:auto; }
+.wear-hint { color:#687665; margin-top:16px; font-size:12px; }
+body:has([data-mode="wear"][aria-pressed=true]) .random-button svg { display:none; }
+@media(max-height:740px),(max-width:760px){.wear-row{padding:5px 0}.wear-row a{width:52px;height:46px}}

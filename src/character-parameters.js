@@ -31,6 +31,7 @@
   const CHARACTER_DEFAULTS = Object.freeze({
     ...Object.fromEntries(fields.map(([key])=>[key,1])),
     faceShape: "round", skinColor: "#fac09b",
+    hair:true, features:true, outfit:true, shoes:true,
   });
   const CHARACTER_RANGES = Object.freeze(Object.fromEntries(fields.map(([key,,min,max])=>[key,[min,max]])));
   const CHARACTER_OPTIONS = Object.freeze({ faceShape: ["round","oval","softSquare","wide"] });
@@ -46,6 +47,8 @@
     }
     if (CHARACTER_OPTIONS.faceShape.includes(source.faceShape)) result.faceShape = source.faceShape;
     if (typeof source.skinColor === "string" && /^#[0-9a-f]{6}$/i.test(source.skinColor)) result.skinColor = source.skinColor.toLowerCase();
+    for(const k of ["hair","features","outfit","shoes"])
+      if(typeof source[k]==="boolean")result[k]=source[k];
     return result;
   }
 
