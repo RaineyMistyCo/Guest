@@ -95,10 +95,6 @@
     [488,0,0],[520,-1.9,3.2],[555,-7,11],[584,-10,16.5],[612,-14,18.4],
     [640,-14.5,19],[667,-12.5,17.5],[702,-8,12.4],[742,-3,5],[781,0,0]
   ]);
-  const seatDepth=profile([
-    [502,0,0],[535,-1,2.5],[568,-5.4,9.2],[592,-10,15.6],[617,-13.6,18.4],
-    [632,-13.8,17.4],[650,-12,13.8],[675,-8.5,7.5],[704,-3,2],[744,0,0]
-  ]);
   // Map each asymmetric UI range to [-1,1] without a change in speed at 1.
   function control(key){
     const [a,b]=Guest.CHARACTER_RANGES[key],left=1-a,right=b-1;
@@ -137,12 +133,24 @@
       out.x+=weight*side*spread;
       out.z+=weight*spread*.115*(z/83)*(1-ramp(620,715,station));
     }
-    if(params.seat!==1 && y>502 && station<744){
-      const back=ramp(1,68,-z);
-      const side=1-.42*ramp(45,106,u);
-      const depth=seatDepth(station,seatAmount(params.seat));
-      out.z-=weight*depth*back*side*(cloth ? .69 : 1);
-      out.x+=weight*depth*.16*(x/86)*ramp(2,47,-z);
+    if(params.seat!==1 && station>505 && station<725 && z<0){
+      const t=seatAmount(params.seat);
+      const h=(station-615)/110;
+      // A broad crown with zero slope and curvature at both attachments.
+      const arc=(1-h*h)**3*(1+h*h);
+      const depth=t*(16.5+1.5*t)*arc;
+      if(cloth){
+        // The skirt bridges the two volumes and hangs past the widest ring.
+        out.z-=weight*depth*.82*ramp(0,90,-z);
+        out.x+=weight*depth*.19*(x/120)*ramp(0,62,-z);
+      }else{
+        // Lift both sides in world Y and damp the centre and outer edges.
+        const lobe=1-.24*bell(u,0,43)-.4*ramp(54,112,u);
+        const rear=ramp(0,68,-z)*lobe;
+        out.z-=weight*depth*rear;
+        out.y+=weight*7*t*arc*rear;
+        out.x+=weight*depth*.32*(x/84)*ramp(0,42,-z);
+      }
     }
     return out;
   }

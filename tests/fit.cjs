@@ -83,14 +83,46 @@ for(const size of [.86,1,1.12]){
 // Flatter end shapes must not introduce a dent in the middle of the profile.
 const front=y=>position(0,y,Guest.sectionAt("trunk",y).cz+Guest.sectionAt("trunk",y).rz,{chest:.66}).z;
 assert(front(452)>=Math.min(front(420),front(487)));
-const back=y=>position(0,y,Guest.sectionAt("trunk",y).cz-Guest.sectionAt("trunk",y).rz,{seat:.68}).z;
-assert(back(617)<=Math.max(back(595),back(640)));
+// Sample the actual fused surface, since the trunk ring alone misses the seat.
+function checkSeat(worldView){
+  const {geometry,points}=Guest.createBodySurface(worldView);
+  geometry.dispose();
+  const v=new THREE.Vector3();
+  let lastLift=-Infinity;
+  for(const seat of [.68,1,1.38]){
+    const params=normalize({seat});
+    const sections=[593,615,637].map(y=>({y,mid:0,left:0,right:0}));
+    for(let i=0;i<points.length;i+=3){
+      const x=points[i],y=points[i+1],z=points[i+2];
+      if(y<586 || y>644 || Math.abs(x)>60 || z>=0)continue;
+      const depth=-shape(x,y,z,params,v).z/unit;
+      for(const ring of sections){
+        if(Math.abs(ring.y-y)>=7)continue;
+        if(Math.abs(x)<10)ring.mid=Math.max(ring.mid,depth);
+        if(Math.abs(x+46)<14)ring.left=Math.max(ring.left,depth);
+        if(Math.abs(x-46)<14)ring.right=Math.max(ring.right,depth);
+      }
+    }
+    const [upper,peak,lower]=sections;
+    for(const ring of sections){
+      assert(Math.abs(ring.left-ring.right)<.1,"asymmetric seat");
+      assert(ring.left>ring.mid+4 && ring.mid>0,"missing paired curvature");
+    }
+    for(const end of [upper,lower]){
+      assert(peak.left>=end.left && peak.left-end.left<8,"seat is dented or pointed");
+    }
+    const lift=position(46,615,-79,params).y;
+    assert(lift>lastLift,"seat did not rise");
+    lastLift=lift;
+  }
+}
 const scene=new THREE.Scene();
 function checkMesh(m){
   for(const a of Object.values(m.geometry.attributes))assert(a.array.every(Number.isFinite),m.name);
   assert(m.matrix.elements.every(Number.isFinite));
 }
 for(const worldView of [true,false]){
+  checkSeat(worldView);
   const model=Guest.createCharacter(scene,Guest.proportions.classic,{worldView});
   const start=model.getRestPositions();
   const sized={...Guest.proportions.classic,footSize:1.12,chest:1.38,hips:1.22,seat:1.38};
@@ -98,7 +130,7 @@ for(const worldView of [true,false]){
   const target=model.getRestPositions();
   model.setParameters({...sized,height:.9,legLength:1.15});
   model.setParameters(sized);
-  assert.deepEqual(model.getRestPositions(),target,"length shortcut changed sculpted feet");
+  assert.deepEqual(model.getRestPositions(),target,"length shortcut changed seat or instep");
   model.setParameters(Guest.proportions.classic);
   assert.deepEqual(model.getRestPositions(),start);
   const shoes=model.body.children.filter(o=>o.name.startsWith("shoes."));

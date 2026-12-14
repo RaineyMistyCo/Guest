@@ -123,8 +123,8 @@
       if (onlyLength) {
         if(bodyChange)for(let i=0;i<points.length;i+=3) {
           const y=points[i+1];
-          // Re-evaluate waist transitions and the local rise of the instep.
-          if((y>=350 && y<630) || y>949)shape(points[i],y,points[i+2],p,point).toArray(rest,i);
+          // Re-evaluate the waist, seat lift and instep in design space.
+          if((y>=350 && y<725) || y>949)shape(points[i],y,points[i+2],p,point).toArray(rest,i);
           else rest[i+1]=skinHeight(points[i],y,p);
         }
       } else if(headChange || bodyChange) {

@@ -82,9 +82,17 @@
     const [head,body,sleeve,thigh] = profiles.map(at => at(y));
     const shoulder = 5 + 31*(1-smooth(414,476,y));
     const hip = 6 + 21*smooth(548,610,y)*(1-smooth(610,690,y));
+    // Round the back of the pelvis before meshing. Recess only the rear of
+    // the trunk so that the two mirrored volumes can meet in a soft saddle.
+    const above = 1-smooth(530,621,y);
+    const hollow = 20*smooth(538,624,y)*(1-smooth(635,660,y));
+    const seatY = ((y-615)/(61+21*above))**2;
+    const seatZ = 26-20*above;
+    const blend = smooth(506,560,y);
+    const legInset = 4.5*smooth(568,635,y)*(1-smooth(635,697,y));
     return (px,z) => {
       const x = Math.abs(px);
-      let d = body(x,z);
+      let d = body(x,z-hollow*smooth(0,54,-z));
       if (y<370) {
         d = join(d,head(x,z),14);
         if (y>220 && y<315) {
@@ -100,7 +108,13 @@
         }
         d = join(d,hand,shoulder);
       }
-      if (y>525) d = join(d,thigh(x,z),hip);
+      if (y>525) d = join(d,thigh(x,z-legInset*smooth(0,61,-z)),hip);
+      if (blend>0 && seatY<2 && z<0 && x<140) {
+        // Round |x| over six design units to keep the centre normal continuous.
+        const dx=(Math.sqrt(x*x+36)-47)/(53-6*above);
+        const rear=(Math.sqrt(dx*dx+seatY+((z+seatZ)/55)**2)-1)*55;
+        d += blend*smooth(0,42,-z)*(join(d,rear,15+19*above)-d);
+      }
       return d;
     };
   }
