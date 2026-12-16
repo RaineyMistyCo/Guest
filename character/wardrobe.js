@@ -37,7 +37,7 @@
       // Keep the inside of a bend from pinching. Average the tangent over
       // one local lock radius in arc length, independent of sampling density.
       for(const f of frames){
-        const span=max(10,.95*max(f.c[3],f.c[4]));
+        const span=max(10,(cherry ? .95 : .74)*max(f.c[3],f.c[4]));
         const v=[0,0,0];
         for(let j=1;j<=m;j++){
           const a=frames[j-1],b=frames[j];
@@ -71,14 +71,16 @@
         const {c,width,depth,length:arc}=frames[j];
         // Broad shallow ridges, finer pigment and light all follow one flow.
         const u=a+.042*sin(arc*.021+seed)+.025*sin(2*a+arc*.036-seed);
-        const relief=.019*sin(4*u+seed)+.010*sin(7*u-seed)+.004*sin(11*u+2*seed);
+        const parting=cherry?0:8*u+seed+.41*sin(3*u+seed+arc*.006);
+        const relief=cherry ? .019*sin(4*u+seed)+.010*sin(7*u-seed)+.004*sin(11*u+2*seed)
+          : .022*sin(4*u+seed)+.023*sin(parting)-.034*pow(.5-.5*sin(parting),4)+.006*sin(15*u-seed);
         const w=max(.12,c[3])*sin(a)*(1+relief),d=max(.1,c[4])*cos(a)*(1+relief);
         const x=c[0]+width[0]*w+depth[0]*d;
         const y=c[1]+width[1]*w+depth[1]*d;
         const z=c[2]+width[2]*w+depth[2]*d;
         const normal=norm(width.map((v,k)=>v*sin(a)*c[4]+depth[k]*cos(a)*c[3]));
         points.push({id,normal});
-        const shade=(.70+.24*cos(a)+relief*1.85)*(.69+.31*ramp(0,68,arc))*
+        const shade=(.70+.24*cos(a)+relief*(cherry?1.85:2.46))*(.69+.31*ramp(0,68,arc))*
           (1-.17*ramp(.85,1,t));
         return [x,y,z,shade,low?null:[cos(u+seed),sin(u+seed),arc+id*431]];
       },"hair");
@@ -568,6 +570,14 @@
   function tailor(x,y,z,region,p,v){
     const s=sign(x),fat=p.build-1;
     if(region==="wig"){
+      if(p.hairStyle==="luna"){
+        // The moon and the combed locks share the same frame, including
+        // the portions that fall past the neck onto the shoulders.
+        const cape=p.outfit && p.outfitStyle==="luna";
+        const ease=cape ? ramp(345,565,y)*ramp(0,118,-z)*(1-.6*ramp(135,253,abs(x))) : 0;
+        return v.set(x*unit*p.headSize,vertical(350,p)+(350-y)*unit*p.headSize,
+          unit*(z*p.headSize-ease*(36+162*(.91-p.headSize))));
+      }
       // Bring the face-framing curls in with the cheeks and clear the
       // new ear rim by easing the side locks back behind it.
       const temples=ramp(167,241,y)*(1-ramp(286,347,y));
@@ -696,6 +706,7 @@
         for(const pattern of patterns(low,style))if(pattern.part===slot)attach(style,pattern);
       }
       const refitHair=!p || p.hair!==next.hair || p.hairStyle!==next.hairStyle ||
+        (next.hairStyle==="luna" && (p.outfit!==next.outfit || p.outfitStyle!==next.outfitStyle)) ||
         ["height","neck","headSize"].some(k=>p[k]!==next[k]);
       if(!p || next.outfit!==p.outfit || next.shoes!==p.shoes){
         p=next;mask();

@@ -173,9 +173,10 @@
         inverseBind[i].makeTranslation(-a.x,-a.y,-a.z);
       });
       wardrobe.fit(p);
-      const height=shape(0,p.hair?-12:56,0,p,point).y;
+      const crown=p.hairStyle==="luna" ? -57 : -12;
+      const height=shape(0,p.hair?crown:56,0,p,point).y;
       const headExtent=(height-(676*p.height+83*(p.neck-1))*unit)/2;
-      const headWidth=Math.max(shape(p.hair?(p.hairStyle==='luna'?285:239):174,267,0,p,point).x*2,
+      const headWidth=Math.max(shape(p.hair?(p.hairStyle==='luna'?320:239):174,267,0,p,point).x*2,
         unit*p.headSize*304);
       metrics={ height, headCenter:height-headExtent, headExtent, headWidth,
         width: Math.max(headWidth,shape(230,631,0,p,point).x*2) };

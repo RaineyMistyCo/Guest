@@ -320,6 +320,31 @@ for(const worldView of [true,false]){
   }
   // The prop belongs to the pose and follows the midpoint of the fitted palms.
   const lunar=Object.fromEntries(parts.map(k=>[k+"Style","luna"]));
+  // Check the unposed Luna wig in both mesh resolutions. Switching just
+  // the cape should move the lower waves but leave the diadem in place.
+  const dressed={...Guest.proportions.classic,...lunar};
+  model.setParameters(dressed);
+  model.update(.05,0,0,false,"still");
+  const wig=model.body.getObjectByName("hair.hair").geometry.attributes;
+  const crown=model.body.getObjectByName("hair.gold").geometry.attributes.position;
+  if(!worldView)assert.equal(wig.flow.count,wig.position.count);
+  const waves=wig.position.array.slice(),band=crown.array.slice();
+  let top=-Infinity,bottom=Infinity,extent=0;
+  for(let i=0;i<waves.length;i+=3){
+    top=Math.max(top,waves[i+1]);
+    bottom=Math.min(bottom,waves[i+1]);
+    extent=Math.max(extent,Math.abs(waves[i]));
+  }
+  assert(Math.abs(top-vertical(-56,dressed))<6*span);
+  assert(Math.abs(bottom-vertical(350,dressed)+296*span)<14*span);
+  assert(top<=model.getMetrics().height+span && extent<=model.getMetrics().headWidth/2);
+  for(const change of [{outfit:false},{outfitStyle:"cherry"}]){
+    model.setParameters({...dressed,...change});
+    assert.deepEqual(crown.array,band);
+    assert(wig.position.array.some((v,i)=>i%3===2 && v>waves[i]+20*span));
+    model.setParameters(dressed);
+    assert.deepEqual(wig.position.array,waves);
+  }
   const chest=model.joints.Chest;
   for(const spec of [...Object.values(Guest.proportions),compact,long,limits(true),limits(false)]){
     model.setParameters({...spec,...lunar});
