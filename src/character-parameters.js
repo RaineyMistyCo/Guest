@@ -26,6 +26,7 @@
     ...Object.fromEntries(fields.map(([key])=>[key,1])),
     headSize: proportions.classic.headSize, skinColor: "#fac09b",
     hair:true, features:true, outfit:true, shoes:true,
+    hairStyle:'cherry', featuresStyle:'cherry', outfitStyle:'cherry', shoesStyle:'cherry',
   });
   const CHARACTER_RANGES = Object.freeze(Object.fromEntries(fields.map(([key,,min,max])=>[key,[min,max]])));
   const CHARACTER_COLORS = Object.freeze({
@@ -41,8 +42,10 @@
     // Only the three body presets set head scale. Discard legacy face edits.
     if (Object.values(proportions).some(p=>p.headSize===source.headSize)) result.headSize=source.headSize;
     if (typeof source.skinColor === "string" && /^#[0-9a-f]{6}$/i.test(source.skinColor)) result.skinColor = source.skinColor.toLowerCase();
-    for(const k of ["hair","features","outfit","shoes"])
+    for(const k of ["hair","features","outfit","shoes"]){
       if(typeof source[k]==="boolean")result[k]=source[k];
+      if(source[k+"Style"]==="luna")result[k+"Style"]="luna";
+    }
     return result;
   }
 

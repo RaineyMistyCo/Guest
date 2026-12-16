@@ -29,6 +29,7 @@ body {
 }
 
 #location,
+#orb-action,
 #view-mode,
 #character-link {
   position: fixed;
@@ -62,6 +63,14 @@ body {
   color: #325e55;
 }
 
+#orb-action {
+  top:calc(max(18px, env(safe-area-inset-top)) + 50px);
+  right:max(18px, env(safe-area-inset-right));
+  font-family:inherit;
+  cursor:pointer;
+  color:#694973;
+}
+#orb-action[aria-pressed=true] { background:#efe1fe; }
 #character-link svg { width: 21px; }
 #view-mode {
   left: max(140px, calc(env(safe-area-inset-left) + 122px));

@@ -106,15 +106,42 @@
     const inverseRoot=new THREE.Matrix4();
     const point=new THREE.Vector3();
     const motion=Guest.createCharacterMotion();
+    let crystal;
     let p,metrics,gait=0,phase=0,running=0,standing=false;
 
+    // The reference has soft reflected light under the cheeks. Keep the
+    // gradient in bind space so it follows every head scale and expression.
+    let neutralColors;
+    function setPeachFill(enabled){
+      const color=geometry.attributes.color;
+      if(enabled){
+        neutralColors=color.array.slice();
+        for(let i=0;i<points.length;i+=3){
+          const y=points[i+1],z=points[i+2];
+          if(y<270 || y>352 || z<42)continue;
+          const fill=smooth(282,338,y)*smooth(48,121,z);
+          color.array[i]*=1+.35*fill;
+          color.array[i+1]*=1+.84*fill;
+          color.array[i+2]*=1+.85*fill;
+        }
+      }else{
+        color.array.set(neutralColors);
+        neutralColors=null;
+      }
+      color.needsUpdate=true;
+    }
     function setParameters(value) {
       const previous = p;
       p=Guest.normalizeCharacterParameters(value);
-      material.color.set(p.skinColor);
+      // Luna's peach base and warm fill are a rendering choice, never
+      // written back to the saved skin swatch or applied to custom colors.
+      const peach=p.features && p.featuresStyle==="luna" && p.skinColor===Guest.CHARACTER_DEFAULTS.skinColor;
+      if(peach!==Boolean(neutralColors))setPeachFill(peach);
+      material.color.set(peach?"#dfb09e":p.skinColor);
+      material.emissive.set(peach?"#986e57":0);
       const changed=k=>!previous || p[k]!==previous[k];
       const headChange=headKeys.some(changed),bodyChange=bodyKeys.some(changed);
-      const styleChange=["hair","features","outfit","shoes","skinColor"].some(changed);
+      const styleChange=["hair","features","outfit","shoes","skinColor","hairStyle","featuresStyle","outfitStyle","shoesStyle"].some(changed);
       if (!headChange && !bodyChange && !styleChange) {
         return;
       }
@@ -148,7 +175,7 @@
       wardrobe.fit(p);
       const height=shape(0,p.hair?-12:56,0,p,point).y;
       const headExtent=(height-(676*p.height+83*(p.neck-1))*unit)/2;
-      const headWidth=Math.max(shape(p.hair?239:174,267,0,p,point).x*2,
+      const headWidth=Math.max(shape(p.hair?(p.hairStyle==='luna'?285:239):174,267,0,p,point).x*2,
         unit*p.headSize*304);
       metrics={ height, headCenter:height-headExtent, headExtent, headWidth,
         width: Math.max(headWidth,shape(230,631,0,p,point).x*2) };
@@ -209,13 +236,16 @@
         const bend=0.08*gait+recovery*(0.48+running*(worldView?0.48:0.71));
         const room=.16;
         joints[i].rotation.set(stride*(0.42+0.33*running),0,-sign*room*gait);
-        joints[i+1].rotation.x=-gait*(0.18+running*0.66)-Math.max(0,stride)*0.12;
+        // The two-handed action also twists the forearm about Y.
+        joints[i+1].rotation.set(-gait*(0.18+running*0.66)-Math.max(0,stride)*0.12,0,0);
         joints[i+2].rotation.x=0.06*stride;
         joints[i+3].rotation.set(-stride*(0.46+running*(worldView?0.08:0.29))-bend*0.5,0,-sign*0.063*gait);
         joints[i+4].rotation.x=bend;
         joints[i+5].rotation.set(stride*(0.36+running*(worldView?0.06:0.21))-bend*0.27,0,0);
       }
       motion.apply(named,joints,gait);
+      if(motion.state.orb)crystal??=Guest.crystalAction(joints,anchors,worldView);
+      crystal?.pose(p,motion.state);
       deform();
       standing=gait===0;
     }
@@ -235,6 +265,7 @@
         pose();
       },
       dispose(){
+        crystal?.dispose();
         wardrobe.dispose();
         geometry.dispose(); material.dispose();
         shadow.geometry.dispose(); shadow.material.map.dispose(); shadow.material.dispose();

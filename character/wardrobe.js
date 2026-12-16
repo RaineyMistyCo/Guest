@@ -17,7 +17,7 @@
   const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
   // Transport the width axis along the spline instead of projecting a
   // fixed vector every ring. The frame stays continuous through a hook.
-  function makeLocks(low,grid){
+  function makeLocks(low,grid,cherry=true){
     const sections=[],points=[],bundles=[];
     let id=0,buffer;
     function lock(color,line,facing,pivot,count){
@@ -111,7 +111,7 @@
           occ=max(occ,ramp(-.01,.73,front)*(1-ramp(-6,36,dist-b.r)));
         }
         // Local shadow of the two enamel fruits and their leaf mount.
-        if(x>84&&z>60){
+        if(cherry&&x>84&&z>60){
           const d=Math.hypot(x-146,y-145,z-132);
           occ=max(occ,.72*(1-ramp(17,58,d)));
         }
@@ -224,8 +224,15 @@
   const templates=new Map();
   // Geometry lives in the same Y-down design coordinates as body-surface.
   // Batch by wearable and finish. Copies in the turnaround share the buffers.
-  function patterns(low){
-    if(templates.has(low))return templates.get(low);
+  function patterns(low,style){
+    const cacheKey=style+":"+low;
+    if(templates.has(cacheKey))return templates.get(cacheKey);
+    const result=buildGeometry(low,style==="luna"?Guest.drawLuna:null);
+    templates.set(cacheKey,result);
+    return result;
+  }
+  // The action prop uses the same mesh primitives but has no wearable slot.
+  function buildGeometry(low,draw){
     const groups=new Map();
     let part,region,map;
     const detail=(n,least=5)=>low?max(least,Math.round(n*.47)):n;
@@ -277,6 +284,14 @@
         const [y,rx,rz,z=0]=curve(rows,t);
         return alter?alter(a,y,rx,rz,z,t):[rx*sin(a),y,z+rz*cos(a)];
       },finish);
+    }
+    if(draw){
+      draw({low,grid,bead,lathe,sweep,detail,curve,soft,
+        locks:()=>makeLocks(low,grid,false),
+        set(slot,zone,transform){part=slot;region=zone;map=transform;},
+        transform(fn){map=fn;}
+      });
+      return [...groups.values()];
     }
     const red="#8b2224",gold="#efb354",cream="#ffe2c3",teal="#254745";
     part="features";region="face";
@@ -543,9 +558,9 @@
       bead(red,51,964,7,5,14,14,"lacquer");
       bead(gold,56,964,7,5,9,9,"gold");
     }
-    templates.set(low,[...groups.values()]);
-    return templates.get(low);
+    return [...groups.values()];
   }
+  Guest.buildGeometry=buildGeometry;
 
 
   // Fit each layer in rest space. Never classify a skirt vertex as an arm
@@ -553,7 +568,14 @@
   function tailor(x,y,z,region,p,v){
     const s=sign(x),fat=p.build-1;
     if(region==="wig"){
-      shape(x,min(y,345),z,p,v);
+      // Bring the face-framing curls in with the cheeks and clear the
+      // new ear rim by easing the side locks back behind it.
+      const temples=ramp(167,241,y)*(1-ramp(286,347,y));
+      const front=ramp(20,84,z)*(1-ramp(126,161,z));
+      const side=ramp(102,152,abs(x))*(1-ramp(180,226,abs(x)));
+      const tuck=temples*side*(1-ramp(0,68,z))*ramp(-98,-7,z);
+      const fringe=temples*front*ramp(58,119,abs(x))*(1-ramp(144,180,abs(x)));
+      shape(x-s*13*fringe,min(y,345),z-32*tuck+6*fringe,p,v);
       if(y>345)v.y-=unit*(y-345)*p.headSize;
       return v;
     }
@@ -601,7 +623,8 @@
     const finishes={lining:.87,hair:.72,matte:.83,gold:.29,satin:.45,eye:.39,light:.65,blush:.95,nose:.85,lacquer:.24};
 
     let p;
-    for(const {key,part,finish,xyz,rgb,ids,regions,flow} of patterns(low)){
+    // Build only the selected meshes. Turnaround cameras share these buffers.
+    function attach(style,{key,part,finish,xyz,rgb,ids,regions,flow}){
       const g=new THREE.PlaneGeometry(), Attr=g.attributes.position.constructor;
       g.deleteAttribute("uv").deleteAttribute("normal");
       g.setAttribute("position",new Attr(xyz,3).setUsage(THREE.DynamicDrawUsage));
@@ -613,8 +636,10 @@
         g.setAttribute("flow",new Attr(flow,3));
         m.onBeforeCompile=combedFinish;
       }
-      if(finish==="light")m.emissive.set("#b5a08c");
+      if(style==="luna" && finish==="eye")m.roughness=.45;
+      if(finish==="light")m.emissive.set(style==="luna"?"#544032":"#b5a08c");
       const mesh=new THREE.Mesh(g,m);
+      mesh.userData.style=style;
       mesh.name=key;mesh.castShadow=true;mesh.frustumCulled=false;
       body.add(mesh);
       // Hair is rigid relative to Head. A single local transform avoids
@@ -622,17 +647,18 @@
       if(part==="hair"){
         mesh.matrixAutoUpdate=false;
         layers.push({mesh,part,finish,xyz,regions,rest:g.attributes.position.array,eyes:[],skirt:[]});
-        continue;
+        return;
       }
       const rest=new Float32Array(xyz.length),skin=new Float32Array(xyz.length);
-      const eyes=[],skirt=[];
+      const eyes=[],skirt=[],cape=[];
       for(let j=0;j<xyz.length;j+=3){
         const region=regions[j/3];
         skin.set(weights(region,xyz[j],xyz[j+1]),j);
         if(region==="eye")eyes.push(j);
+        if(region==="cape")cape.push(j);
         if(region==="skirt"||region==="bag"||region==="strap")skirt.push(j);
       }
-      layers.push({mesh,part,finish,xyz,regions,skin,rest,eyes,skirt});
+      layers.push({mesh,part,finish,xyz,regions,skin,rest,eyes,skirt,cape});
     }
 
     // Keep the underlying editable mesh intact. Only skip triangles fully
@@ -656,10 +682,20 @@
       masks.set(key,body.geometry.index);
     }
     function facePoint(x,y,z){
-      return shape(x,y,Guest.faceDepth(x,y)+z+(low?1.65:0),p,sample);
+      // The low resolution Luna surfaces already clear the relaxed mesh.
+      const clearance=low ? (p.featuresStyle==="luna" ? .44 : 1.65) : 0;
+      return shape(x,y,Guest.faceDepth(x,y)+z+clearance,p,sample);
     }
     function fit(next){
-      const refitHair=!p || p.hair!==next.hair ||
+      for(const slot of ["hair","features","outfit","shoes"]){
+        const style=next[slot+"Style"];
+        if(p && p[slot+"Style"]===style)continue;
+        for(let i=layers.length-1;i>=0;i--){
+          if(layers[i].part===slot)release(layers.splice(i,1)[0]);
+        }
+        for(const pattern of patterns(low,style))if(pattern.part===slot)attach(style,pattern);
+      }
+      const refitHair=!p || p.hair!==next.hair || p.hairStyle!==next.hairStyle ||
         ["height","neck","headSize"].some(k=>p[k]!==next[k]);
       if(!p || next.outfit!==p.outfit || next.shoes!==p.shoes){
         p=next;mask();
@@ -671,7 +707,11 @@
         if(!mesh.visible || (part==="hair"&&!refitHair))continue;
         if(finish==="nose"||finish==="blush"){
           const nose=finish==="nose";
-          mesh.material.color.set(p.skinColor).lerp(new THREE.Color(nose?"#ff9871":"#ffffff"),nose ? .24 : .7);
+          if(mesh.userData.style==="luna"){
+            mesh.material.color.copy(body.material.color);
+            mesh.material.emissive.copy(body.material.emissive);
+            if(!nose)mesh.material.emissive.multiply(new THREE.Color("#ffded0"));
+          }else mesh.material.color.set(p.skinColor).lerp(new THREE.Color(nose?"#ff9871":"#ffffff"),nose ? .24 : .7);
         }
         for(let i=0;i<xyz.length;i+=3){
           const x=xyz[i],y=xyz[i+1],z=xyz[i+2];
@@ -690,7 +730,7 @@
 
     function pose(matrices,motion,gait,swing){
       const blink=motion.blink, glance=motion.glance;
-      for(const {mesh,part,xyz,skin,rest,normals,eyes,skirt,finish} of layers){
+      for(const {mesh,part,xyz,skin,rest,normals,eyes,skirt,cape,finish} of layers){
         if(!mesh.visible)continue;
         if(part==="hair"){
           if(matrices)mesh.matrix.copy(matrices[4]);
@@ -699,7 +739,18 @@
           continue;
         }
         const {position,normal}=mesh.geometry.attributes, out=position.array,n=normal.array;
-        for(const i of eyes){
+        if(mesh.userData.style==="luna"){
+          // Lids stay attached at the corners as the gaze moves below them.
+          const lid=finish==="matte";
+          for(const i of eyes){
+            const x=xyz[i]+(lid?0:glance*2.45);
+            const arc=1-((abs(x)-64)/27)**2;
+            const closed=256+4*arc;
+            const y=mix(xyz[i+1],closed+(lid ? .73*(xyz[i+1]-237):0),blink);
+            const z=xyz[i+2]*(1-.38*blink)-(lid?0:8*ramp(.74,.98,blink));
+            facePoint(x,y,z).toArray(rest,i);
+          }
+        }else for(const i of eyes){
           const x=xyz[i]+glance*3.4;
           const y=226+(xyz[i+1]-226)*(1-.92*blink);
           const z=xyz[i+2]*(1-.6*blink)-(finish==="light"?blink*5:0);
@@ -717,6 +768,15 @@
               n[i+k]=normals[i]*u+normals[i+1]*v+normals[i+2]*w;
             }
           }
+          // The raised sleeves lift the front mantle, including its embroidery.
+          for(const i of cape){
+            const side=sign(xyz[i]),wave=side>0?motion.wave:0;
+            const lift=motion.orb?1:max(0,-swing*side,wave);
+            if(!lift)continue;
+            const f=lift*ramp(393,488,xyz[i+1])*ramp(23,99,xyz[i+2]);
+            out[i+2]+=unit*49*f;
+            out[i+1]+=unit*(8+39*wave)*f;
+          }
           // Ease the hem out around the leading thigh without splitting the
           // continuous skirt at the centre. The bag follows its front panel.
           if(gait>0)for(const i of skirt){
@@ -727,11 +787,10 @@
         position.needsUpdate=normal.needsUpdate=true;
       }
     }
-    function dispose(){
-      for(const {mesh} of layers){
-        mesh.removeFromParent();mesh.geometry.dispose();mesh.material.dispose();
-      }
+    function release({mesh}){
+      mesh.removeFromParent();mesh.geometry.dispose();mesh.material.dispose();
     }
+    function dispose(){ layers.forEach(release); }
     return {fit,pose,dispose};
   };
 })();

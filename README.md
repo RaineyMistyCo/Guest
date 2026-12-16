@@ -13,11 +13,17 @@
 
 ## 角色工作台
 
-双击 character/index.html 或从主世界进入。装扮页默认穿上樱桃套装，可以分别切换短发、五官、服装与挎包、鞋袜，或用左下角按钮切换整套。点击缩略图查看 character/references/ 内的完整参考图。素体页可选择软萌、经典、修长三种比例，调节身材和肤色。拖动旋转，滚轮缩放，支持三视图、关节显示、动作预览和保存图片。
+双击 character/index.html 或从主世界进入。装扮页可一键穿上「樱桃套装」或「星月套装」。展开单件名称，可分别混搭发型、表情、服装和鞋袜。右侧开关控制单件显示，左下角按钮切换整套显示。点击缩略图查看 character/references/ 内的完整参考图。素体页可选择软萌、经典、修长三种比例，调节身材和肤色。拖动旋转，滚轮缩放，支持三视图、关节显示、动作预览和保存图片。
 
-主世界和工作台共用 17 个关节和 CPU 蒙皮。src/body-surface.js 生成基础网格，src/fitting.js 负责塑形，src/motion.js 和 src/character.js 驱动动作。src/character-parameters.js 管理参数与本地存档，旧记录保留身材和肤色，忽略旧脸型设置，统一使用默认圆脸。头部大小随三种素体预设变化，未指定的装扮默认启用。
+主世界和工作台共用 17 个关节和 CPU 蒙皮。src/body-surface.js 生成基础网格，src/fitting.js 负责塑形，src/motion.js 和 src/character.js 驱动动作。src/character-parameters.js 管理参数与本地存档，旧记录保留身材和肤色，忽略旧脸型设置，统一使用新版头型。头部大小随三种素体预设变化，未指定的装扮默认启用。
 
 character/wardrobe.js 用截面、曲线扫掠和贴合脸部的网格创建四组部件。hair、features、outfit、shoes 是独立布尔参数。服装和鞋袜会临时隐藏遮挡区域的素体三角形，关闭后恢复。工作台和主世界共用关节矩阵，前者使用精细网格，后者降低采样密度。裙摆使用随步态变化的形变，未做布料碰撞模拟。参考图仅用于装扮页预览，模型不需要加载图片。
+
+星月套装的建模代码在 `character/luna.js`，参考图和生成提示词在 `character/references/luna/`。每件的款式保存为对应的 hairStyle、featuresStyle、outfitStyle、shoesStyle（cherry 或 luna）。旧存档沿用樱桃款式。
+
+在工作台选择「捧球」动作，或点击「预览捧球动作」查看斜前方效果。可在动作中混搭或切换到三视图。主世界右上角「捧水晶球」独立触发，移动时自动结束。水晶球和底座属于动作 `orb`，不写入装扮存档。`src/crystal.js` 根据手掌位置求肩肘旋转，球体使用程序化星云材质，随呼吸轻微起伏。
+
+头部以 `character/references/luna/head-base.png` 为基准。`src/body-surface.js` 中的 headRows 记录由头顶到下巴的高度、半宽、后缘与前缘深度。headSection 生成截面，earField 塑造耳廓，faceDepth 供两套五官贴合。三种比例共享这套曲面。
 
 运行 node tests/fit.cjs 检查两种精度下的比例、动作、网格和还原。
 

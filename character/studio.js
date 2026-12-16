@@ -24,10 +24,12 @@
     let skeleton = false;
     let motion = "idle", editor="wear", section=0;
     const wear={hair:["樱桃短发","hair"],features:["雀斑微笑","face"],outfit:["背带裙与挎包","outfit"],shoes:["玛丽珍鞋袜","shoes"]};
+    const luna={hair:"星月长卷发",features:"半眸浅笑",outfit:"星绣披肩裙",shoes:"星结短靴"};
+    const collections={cherry:"樱桃套装",luna:"星月套装"};
     const allParts=value=>Object.fromEntries(Object.keys(wear).map(key=>[key,value]));
     const groups=Guest.SCULPT_GROUPS;
     const pages={
-      wear:[["樱桃套装",[]]],
+      wear:[["装扮",[]]],
       body:[["比例",groups.body.slice(0,4)],["曲线",groups.body.slice(4,9)],["细节",groups.body.slice(9)],["肤色",[]]],
     };
     let framing = "show";
@@ -84,8 +86,7 @@
     const copies = [-Math.PI/2,Math.PI].map(angle => {
       const group=new THREE.Group();
       group.rotation.y=angle;
-      const mesh=character.body.clone();
-      group.add(mesh);
+      // Populate lazily, since styles may replace individual meshes.
       scene.add(group);
       return group;
     });
@@ -256,10 +257,26 @@
       updatePreviewButton();
       $(".edit-tools").style.display=editor==="wear"?"none":"";
       if(editor==="wear"){
-        $("#options").innerHTML='<h2 class="collection">樱桃套装</h2>'+Object.entries(wear).map(([key,[label,image]])=>
-          `<div class="wear-row"><a href="./references/${image}.png" target="_blank" rel="noopener" title="打开${label}参考图"><img src="./references/${image}.png" alt="${label}参考图"></a>
-          <button type="button" data-part="${key}" aria-pressed="${parameters[key]}">${label}<span></span></button></div>`
-        ).join("")+'<p class="wear-hint">点击缩略图查看完整参考图</p>';
+        const suits=Object.entries(collections).map(([value,label])=>{
+          const active=Object.keys(wear).every(key=>parameters[key]&&parameters[key+"Style"]===value);
+          return `<button type="button" data-suit="${value}" aria-pressed="${active}">${label}</button>`;
+        });
+        const rows=Object.entries(wear).map(([key,[cherry,image]])=>{
+          const style=parameters[key+"Style"];
+          const label=style==="luna"?luna[key]:cherry;
+          const ref="./references/"+(style==="luna"?"luna/":"")+image+".png";
+          return `<div class="wear-row">
+            <a href="${ref}" target="_blank" rel="noopener" title="打开${label}参考图"><img src="${ref}" alt="${label}参考图"></a>
+            <select data-style="${key}" aria-label="切换款式，当前为${label}">
+              <option value="cherry" ${style==="cherry"?"selected":""}>${cherry}</option>
+              <option value="luna" ${style==="luna"?"selected":""}>${luna[key]}</option>
+            </select>
+            <button type="button" data-part="${key}" aria-label="${label}" aria-pressed="${parameters[key]}"><span></span></button>
+          </div>`;
+        });
+        $("#options").innerHTML='<div class="suit-list" role="group" aria-label="整套穿戴">'+suits.join("")+'</div>'+rows.join("")+
+          '<p class="wear-hint">点击缩略图查看参考图，展开名称可混搭。</p>'+
+          '<div class="orb-link"><a href="./references/luna/orb.png" target="_blank" rel="noopener">水晶球三视图 ↗</a><button type="button" id="preview-orb">预览捧球动作</button></div>';
         $("#random-button span").textContent=Object.keys(wear).some(k=>parameters[k])?"查看素体":"穿上套装";
         return;
       }
@@ -300,6 +317,19 @@
     });
 
     $("#options").addEventListener("click", event=>{
+      if(event.target.closest("#preview-orb")){
+        selectFrame("show");
+        $('[data-motion="orb"]').click();
+        return;
+      }
+      const suit=event.target.closest("[data-suit]")?.dataset.suit;
+      if(suit){
+        const styles=Object.fromEntries(Object.keys(wear).map(k=>[k+"Style",suit]));
+        setParameters({...parameters,...allParts(true),...styles});
+        renderPanel();
+        $('[data-suit="'+suit+'"]').focus({preventScroll:true});
+        return;
+      }
       const part=event.target.closest("[data-part]")?.dataset.part;
       if(part){
         setParameters({...parameters,[part]:!parameters[part]});
@@ -311,6 +341,13 @@
       if(!button)return;
       setParameters({...parameters,...Guest.proportions[button.dataset.size]});
       renderPanel();
+    });
+    $("#options").addEventListener("change",event=>{
+      const key=event.target.dataset.style;
+      if(!key)return;
+      setParameters({...parameters,[key]:true,[key+"Style"]:event.target.value});
+      renderPanel();
+      $('[data-style="'+key+'"]').focus({preventScroll:true});
     });
     function markSize(){
       for(const b of document.querySelectorAll("[data-size]"))
@@ -339,18 +376,18 @@
     document.querySelectorAll("[data-motion]").forEach(button => {
       button.setAttribute("aria-pressed",String(button.dataset.motion===motion));
       button.addEventListener("click", () => {
-        if(framing==="show")selectFrame("body");
+        if(framing==="show" && button.dataset.motion!=="orb")selectFrame("body");
         motion = button.dataset.motion;
         document.querySelectorAll("[data-motion]").forEach(option => option.setAttribute("aria-pressed", String(option === button)));
       });
     });
     function selectFrame(value) {
       if(value==="show"){
-        yaw=-.54;pitch=.052;motion="portrait";
+        yaw=-.54;pitch=.052;if(motion!=="orb")motion="portrait";
       }else if(motion==="portrait"){
         yaw=0;pitch=0;motion="still";
       }
-      if(value==="sheet")motion="still";
+      if(value==="sheet" && motion!=="orb")motion="still";
       for(const b of document.querySelectorAll("[data-motion]"))b.setAttribute("aria-pressed",b.dataset.motion===motion);
       framing=value;
       zoom=1;
@@ -529,9 +566,31 @@
       copies.forEach((group,i)=>{
         group.visible=sheet;
         group.position.x=i*gap;
-        const copy=group.children[0];
+        if(!sheet)return;
+        let copy=group.children[0];
+        if(!copy || copy.children.length!==character.body.children.length ||
+          copy.children.some((m,j)=>m.geometry!==character.body.children[j].geometry)){
+          if(copy)group.remove(copy);
+          if(group.prop){group.remove(group.prop);group.prop=null;}
+          copy=character.body.clone();
+          group.add(copy);
+        }
+        const prop=character.joints.Chest.getObjectByName("CrystalAction");
+        if(prop && !group.prop){
+          group.prop=prop.clone();
+          group.prop.matrixAutoUpdate=false;
+          group.add(group.prop);
+        }
+        if(group.prop){
+          group.prop.visible=prop.visible;
+          if(prop.visible){
+            prop.updateWorldMatrix(true,false);
+            group.prop.matrix.copy(character.root.matrixWorld).invert().multiply(prop.matrixWorld);
+            group.prop.matrixWorldNeedsUpdate=true;
+          }
+        }
         copy.position.y=character.body.position.y;
-        if(sheet)copy.children.forEach((mesh,j)=>{
+        copy.children.forEach((mesh,j)=>{
           const source=character.body.children[j];
           mesh.visible=source.visible;
           if(!source.matrixAutoUpdate){

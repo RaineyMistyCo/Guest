@@ -8,7 +8,7 @@ vm.createContext(env);
 // Include world movement in document order to catch shared names.
 const path=require("node:path");
 const modules=new Set(["vendor/three.min","src/config","src/character-parameters","src/body-surface",
-  "src/fitting","src/motion","character/wardrobe","src/character","src/movement"]);
+  "src/fitting","src/motion","character/luna","src/crystal","character/wardrobe","src/character","src/movement"]);
 const entry=fs.readFileSync(path.resolve(__dirname,"../index.html"),"utf8");
 for(const [,mod] of entry.matchAll(/<script defer src="\.\/([^"]+)\.js"/g)){
   if(!modules.delete(mod))continue;
@@ -83,6 +83,59 @@ for(const size of [.86,1,1.12]){
 // Flatter end shapes must not introduce a dent in the middle of the profile.
 const front=y=>position(0,y,Guest.sectionAt("trunk",y).cz+Guest.sectionAt("trunk",y).rz,{chest:.66}).z;
 assert(front(452)>=Math.min(front(420),front(487)));
+// Cross the actual triangle edges at the heights measured on the head
+// reference. Check the ear roots too: a saddle can weld four faces to one edge.
+function checkHead(worldView){
+  const {geometry,points:p}=Guest.createBodySurface(worldView);
+  const ids=geometry.index.array,edges=new Map();
+  const rows=[
+    [106,109,-108,123],[188,136,-138,154],[265,162,-123,153],
+    [292,152,-107,157],[323,100,-77,146],[332,89,-62,137]
+  ].map(([y,width,back,front])=>({y,width,back,front,x:0,lo:Infinity,hi:-Infinity}));
+  for(let i=0;i<ids.length;i+=3){
+    for(let k=0;k<3;k++){
+      const a=3*ids[i+k],b=3*ids[i+(k+1)%3];
+      const ya=p[a+1],yb=p[b+1];
+      if(ya>368 || yb>368)continue;
+      const key=Math.min(a,b)*p.length+Math.max(a,b);
+      edges.set(key,(edges.get(key)||0)+1);
+      if(ya>=yb)continue;
+      for(const row of rows){
+        if(row.y<ya || row.y>yb)continue;
+        const t=(row.y-ya)/(yb-ya);
+        const z=p[a+2]+t*(p[b+2]-p[a+2]);
+        row.x=Math.max(row.x,p[a]+t*(p[b]-p[a]));
+        row.lo=Math.min(row.lo,z);
+        row.hi=Math.max(row.hi,z);
+      }
+    }
+  }
+  for(const count of edges.values())assert.equal(count,2,"head edge must join exactly two triangles");
+  const tolerance=worldView?4:1.6;
+  for(const r of rows){
+    assert(Math.abs(r.x-r.width)<tolerance,"head half width at "+r.y);
+    assert(Math.abs(r.lo-r.back)<tolerance,"occiput at "+r.y);
+    assert(Math.abs(r.hi-r.front)<tolerance,"face profile at "+r.y);
+    assert(Math.abs(r.hi-Guest.faceDepth(0,r.y))<tolerance,"face anchor at "+r.y);
+  }
+  // Depth along the ear's outward axis in a narrow central strip.
+  for(const side of [-1,1]){
+    let upper=-Infinity,cup=-Infinity,lobe=-Infinity;
+    const tolerance=worldView ? 8 : 4;
+    for(let i=0;i<p.length;i+=3){
+      const h=p[i+1]-270,dx=side*p[i]-128+.13*h,dz=p[i+2]+8-.08*h;
+      if(Math.abs(h)>38 || Math.abs(dx)>44 || Math.abs(dz)>42)continue;
+      if(Math.abs(.66*dx-.7513*dz)>tolerance)continue;
+      const depth=.7513*dx+.66*dz;
+      if(h< -20)upper=Math.max(upper,depth);
+      if(Math.abs(h)<tolerance)cup=Math.max(cup,depth);
+      if(h>20)lobe=Math.max(lobe,depth);
+    }
+    assert([upper,cup,lobe].every(Number.isFinite),"missing ear section");
+    assert(Math.min(upper,lobe)-cup>(worldView?3:9),"flattened helix or lobe");
+  }
+  geometry.dispose();
+}
 // Sample the fused mesh because separate profile rings omit the hip junction.
 function checkPelvis(worldView){
   const {geometry,points}=Guest.createBodySurface(worldView);
@@ -162,9 +215,39 @@ function checkMesh(m){
   assert(m.matrix.elements.every(Number.isFinite));
 }
 for(const worldView of [true,false]){
+  checkHead(worldView);
   checkPelvis(worldView);
   const model=Guest.createCharacter(scene,Guest.proportions.classic,{worldView});
   const start=model.getRestPositions();
+  // Luna face placement and tint must survive a wig change and leave the
+  // unpainted body intact when switching style, hiding makeup or recoloring.
+  const face={...Guest.proportions.classic,hair:false,featuresStyle:"luna"};
+  const baseColors=model.body.geometry.attributes.color.array.slice();
+  const tint=model.body.material;
+  model.setParameters(face);
+  model.update(.05,0,0,false,"still");
+  const iris=model.body.getObjectByName("features.eye").geometry.attributes.position;
+  const open=iris.array.slice();
+  const heights=Array.from(open).filter((_,i)=>i%3===1);
+  const span=unit*face.headSize;
+  assert(Math.abs(Math.min(...heights)-vertical(274,face))<span);
+  assert(Math.abs(Math.max(...heights)-vertical(236,face))<span);
+  assert(tint.emissive.getHex()>0);
+  model.setParameters({...face,hair:true,hairStyle:"luna"});
+  model.update(.05,0,0,false,"still");
+  assert.deepEqual(iris.array,open);
+  model.setParameters({...face,skinColor:"#8d553e"});
+  assert.equal(tint.color.getHex(),0x8d553e);
+  assert.equal(tint.emissive.getHex(),0);
+  assert.equal(model.body.getObjectByName("features.nose").material.color.getHex(),0x8d553e);
+  assert.deepEqual(model.body.geometry.attributes.color.array,baseColors);
+  for(const reset of [{...face,features:false},Guest.proportions.classic]){
+    model.setParameters(face);
+    model.setParameters(reset);
+    assert.equal(tint.emissive.getHex(),0);
+    assert.equal(tint.color.getHex(),new THREE.Color(Guest.CHARACTER_DEFAULTS.skinColor).getHex());
+    assert.deepEqual(model.body.geometry.attributes.color.array,baseColors);
+  }
   const sized={...Guest.proportions.classic,footSize:1.12,chest:1.38,hips:1.22,seat:1.38};
   model.setParameters(sized);
   const target=model.getRestPositions();
@@ -235,6 +318,42 @@ for(const worldView of [true,false]){
     const n=attributes.normal.array,k=id*3;
     assert(n[k]**2+n[k+1]**2+n[k+2]**2>.9);
   }
+  // The prop belongs to the pose and follows the midpoint of the fitted palms.
+  const lunar=Object.fromEntries(parts.map(k=>[k+"Style","luna"]));
+  const chest=model.joints.Chest;
+  for(const spec of [...Object.values(Guest.proportions),compact,long,limits(true),limits(false)]){
+    model.setParameters({...spec,...lunar});
+    model.update(.04,0,0,false,"orb");
+    const prop=chest.getObjectByName("CrystalAction");
+    assert(prop.visible && prop.parent===chest);
+    for(const m of prop.children)checkMesh(m);
+    for(const layer of model.body.children){
+      assert.equal(layer.userData.style,"luna");
+      checkMesh(layer);
+      assert(layer.geometry.index.array.every(i=>i<layer.geometry.attributes.position.count));
+    }
+    const p=normalize(spec);
+    model.root.updateMatrixWorld(true);
+    const palm=shape(181,631,22,p,new THREE.Vector3()).sub(shape(167,594,17,p,new THREE.Vector3()));
+    model.joints.LeftWrist.localToWorld(palm);
+    prop.worldToLocal(palm);
+    same(palm.x,49);same(palm.y,-74);same(palm.z,-21);
+  }
+  model.setParameters({...Guest.proportions.classic,...lunar,hairStyle:"cherry",outfit:false});
+  assert(chest.getObjectByName("CrystalAction").visible);
+  for(const layer of model.body.children){
+    assert.equal(layer.userData.style,layer.name.startsWith("hair.")?"cherry":"luna");
+    assert.equal(layer.visible,!layer.name.startsWith("outfit."));
+  }
+  for(const mode of ["idle","still","wave","look","run","portrait"]){
+    model.update(.04,0,0,false,"orb");
+    model.update(.04,0,0,false,mode);
+    assert(!chest.getObjectByName("CrystalAction").visible);
+    same(model.joints.LeftElbow.rotation.y,0);
+    same(model.joints.RightElbow.rotation.y,0);
+  }
+  model.setParameters(Guest.proportions.classic);
+  assert.deepEqual(model.getRestPositions(),start);
   model.dispose();
   assert.equal(scene.children.length,0);
   console.log(worldView?"world passed":"studio passed");

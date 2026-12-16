@@ -7,7 +7,7 @@
 
   Guest.createCharacterMotion=()=>{
     const state={active:false,glance:0,blink:0,breath:0,lean:0,look:0,nod:0,tilt:0,
-      wave:0,hand:0};
+      wave:0,hand:0,orb:false,orbTime:0};
     let time=0,gesture=0,lastMode="";
     function sample(dt,mode,gait) {
       if(mode!==lastMode) {
@@ -29,6 +29,9 @@
       const wavePhase=gesture%4.9;
       const salute=mode==="wave"?ramp(0,.78,wavePhase)*(1-ramp(2.72,3.58,wavePhase)):0;
       s.portrait=0;
+      s.orb=mode==="orb";
+      s.orbTime=gesture;
+      if(s.orb)s.wave=0;
       s.active=true;
       const gaze=mode==="look" ? sin(gesture*1.22+.31) :
         .48*Math.tanh(5*sin(t*1.13))+.22*sin(t*2.14)-.22*s.wave;
@@ -52,7 +55,7 @@
       named.Chest.rotation.z=-.34*s.lean;
       named.Chest.rotation.y+=.12*s.look-.08*s.wave;
       named.Neck.rotation.x+=.017*s.breath;
-      named.Head.rotation.x+=s.nod;
+      named.Head.rotation.x+=s.nod+(s.orb?.045:0);
       named.Head.rotation.y+=s.look;
       named.Head.rotation.z+=s.tilt-.32*s.lean;
       for(const i of [5,11]){

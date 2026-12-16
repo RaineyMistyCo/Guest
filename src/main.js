@@ -17,6 +17,14 @@ function start() {
   const graphics = createRenderer(document.querySelector("#world"));
   const world = createWorld(graphics.scene);
   const character = createCharacter(graphics.scene, Guest.readCharacterParameters(), {worldView:true});
+  const orbButton=document.querySelector("#orb-action");
+  let holding=false;
+  function hold(value){
+    holding=value;
+    orbButton.setAttribute("aria-pressed",String(value));
+    orbButton.textContent=value?"收起水晶球":"捧水晶球";
+  }
+  orbButton.addEventListener("click",()=>hold(!holding));
   let pendingAppearance = null;
   let editorWindow = null;
   const editorLink = document.querySelector("#character-link");
@@ -179,7 +187,9 @@ function start() {
     character.root.position.set(state.x,y,state.z);
     cast.position.set(state.x+0.31,y+0.018,state.z-0.16);
     character.root.rotation.y = state.yaw;
-    character.update(animationDt, elapsed, state.speed, reducedMotion.matches);
+    if(holding && (controls.x || controls.z))hold(false);
+    character.update(holding && reducedMotion.matches ? 0 : animationDt, elapsed,
+      state.speed, reducedMotion.matches && !holding, holding?"orb":"idle");
     animationDt=0;
     world.update(elapsed, reducedMotion.matches,state,dt);
     view.update(dt,state);

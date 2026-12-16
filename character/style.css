@@ -173,7 +173,7 @@ h1 { font-size: 16px; font-weight: 500; letter-spacing: 2px; margin: 0; }
   .edit-tools { padding-top:6px; }
   .sub-tabs button { padding:5px 10px; }
 }
-@media(max-width:420px) {
+@media(max-width:490px) {
   body { grid-template-rows:calc(50px + env(safe-area-inset-top)) minmax(0,1fr) calc(86px + env(safe-area-inset-bottom)); }
   .actions { grid-template-columns:1fr 1fr; grid-template-rows:31px 33px; padding:4px 14px; }
   .animation-control { grid-column:1/-1; grid-row:1; justify-content:space-around; width:100%; }
@@ -196,12 +196,20 @@ h1 { font-size: 16px; font-weight: 500; letter-spacing: 2px; margin: 0; }
 #save-photo:hover {background:#e8eee2}
 @media(max-width:580px) { .header-actions {gap:6px} #save-photo {font-size:12px;padding:5px 8px} }
 
-.collection { font:600 18px "Songti SC",serif; margin:0 0 12px; color:#344b3a; letter-spacing:2px; }
+.suit-list, .orb-link { display:flex; gap:10px; align-items:center; justify-content:space-between; }
+.suit-list { margin-bottom:10px; }
+.suit-list button { flex:1; background:#f1eee7; padding:11px 0; border-radius:12px; font-size:14px; }
+.suit-list button[aria-pressed=true] { color:#873e33; background:#f5dfd6; }
+.suit-list [data-suit=luna][aria-pressed=true] { background:#e9ddef; color:#654476; }
+.orb-link { font-size:12px; color:#674c78; }
+.orb-link button { background:#f2eaf5; border-radius:10px; padding:9px 12px; }
+.orb-link a:hover { text-decoration:underline; }
+.wear-row select { flex:1; min-width:0; color:var(--ink); font:inherit; font-size:14px; background:transparent; border:0; padding:9px 0; cursor:pointer; }
 .wear-row { display:flex; align-items:center; gap:14px; padding:12px 0; border-bottom:1px solid var(--line); }
 .wear-row a { display:block; width:66px; height:60px; border-radius:13px; overflow:hidden; background:#eee3e0; }
 .wear-row img { width:100%; height:100%; object-fit:cover; object-position:0 50%; }
 .wear-row a[href*="face"] img { object-position:center; }
-.wear-row button { display:flex; flex:1; justify-content:space-between; align-items:center; background:transparent; font-size:14px; color:#344b3a; padding:14px 0; }
+.wear-row button { display:flex; flex:none; justify-content:space-between; align-items:center; background:transparent; font-size:14px; color:#344b3a; padding:14px 0; }
 .wear-row span { width:36px; padding:3px; border-radius:20px; background:#d4d6ce; }
 .wear-row span:after { content:""; display:block; height:16px; width:16px; background:white; border-radius:100%; }
 .wear-row [aria-pressed=true] span { background:var(--green); }

@@ -34,19 +34,11 @@
     const h=vertical(y,p);
     return w?mix(h,armHeight(y,p),w):h;
   }
-  // Head shape blends into the neck below the chin.
+  // The reference head already includes its cheek and chin relief.
+  // Scale the clay, face and wig together about the neck attachment.
   function head(x,y,z,p,out) {
-    const u=abs(x), jaw=ramp(206,328,y), cheek=bell(y,266,77);
-    const face=ramp(-23,96,z);
-    const cheekMix=cheek*bell(u,97,85);
     const scale=unit*p.headSize;
-    let X=x,Z=z;
-    const Y=vertical(y,p);
-    // Butter-soft cheek planes, a shallow eye socket and a round chin.
-    Z+=face*(5*cheekMix-3*bell(y,226,40)*bell(u,64,62)+5*bell(y,311,46)*bell(u,0,85));
-    X*=1-.094*jaw*face;
-    out.set(X*scale,Y,Z*scale);
-    return out;
+    return out.set(x*scale,vertical(y,p),z*scale);
   }
   // Sculpt targets in the original turnaround's coordinates. Each column
   // gives displacements in design units at the low and high slider limits.

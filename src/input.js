@@ -38,7 +38,7 @@ function createInput() {
     clearRun();
   }
   window.addEventListener("keydown", (e) => {
-    if (e.target.closest("input,select,textarea,button:not(#view-mode)")) return;
+    if (e.target.closest("input,select,textarea,button:not(#view-mode):not(#orb-action)")) return;
     if (movementKeys.has(e.code)) {
       e.preventDefault();
       keys.add(e.code);

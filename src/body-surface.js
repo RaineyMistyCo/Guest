@@ -3,13 +3,64 @@
   const { Guest, THREE } = window;
   const smooth = (a,b,v) => THREE.MathUtils.smoothstep(v,a,b);
   // Coordinates on the supplied turnaround: y runs down from the top of the sheet.
-  // Each horizontal section is [y, centre x, half width, back z, front z].
-  const skull = [
-    [56,0,0,-1,-1], [76,0,74,-75,74], [112,0,117,-117,116],
-    [155,0,139,-140,140], [200,0,146,-147,148], [245,0,141,-142,146],
-    [280,0,131,-128,148], [308,0,113,-107,143], [332,0,82,-76,121],
-    [345,0,50,-39,95], [350,0,25,0,78], [352,0,0,41,41]
+  // Head-only loft from character/references/luna/head-base.png. The 589px
+  // crown-to-chin span maps to 56..352. Front and rear views give the half
+  // width (excluding ears), the left profile gives the two depth limits.
+  // [height, half width, rear Z, front Z] in the common bind coordinates.
+  const headRows = [
+    [56,0,3,3], [60,34.5,-38,44], [65,52,-54,61], [76,76,-76,86],
+    [92,97,-96,109], [106,110,-109,123], [124,121.5,-121,136.5],
+    [145,130,-130.5,147], [162,134,-135,151.5], [188,136.5,-138.5,154.5],
+    [215,135.5,-137.5,153], [236,133,-133.5,151.5], [251,130,-129,151],
+    [266,127,-123,153.5], [280,123,-116,156.5], [292,119,-107.5,157.5],
+    [303,114,-99,156], [312,109,-90.5,152.5], [323,100,-77.5,146.5],
+    [332,89.5,-63,138], [340,75,-44.5,125], [345,60,-25.5,110.5],
+    [349,42,0,87], [351,25,19,68], [352,0,44,44]
   ];
+  // Squared radii keep the poles round. Limit the Hermite tangents at
+  // extrema so the cheeks and the underside never develop a second bump.
+  const headRings=headRows.map(([y,w,b,f])=>[y,w*w,((f-b)/2)**2,(f+b)/2]);
+  const slopes=headRings.map((row,i)=>row.map((v,k)=>{
+    const a=headRings[i-1],b=headRings[i+1];
+    const left=a && (v-a[k])/(row[0]-a[0]),right=b && (b[k]-v)/(b[0]-row[0]);
+    if(!a)return right;
+    if(!b)return left;
+    return left*right>0 ? 2*left*right/(left+right) : 0;
+  }));
+  function headSection(y){
+    const last=headRings.length-1;
+    if(y<=headRings[0][0] || y>=headRings[last][0]){
+      // Extend the cap's tangent to the adjacent sampling plane, so even
+      // coarse world meshes close cleanly above the crown and under the jaw.
+      const i=y<=headRings[0][0]?0:last;
+      const [h,,,center]=headRings[i],[,dw,dd]=slopes[i];
+      const cap=(x,z)=>{
+        const q=x*x+(z-center)**2*dw/dd;
+        return (q-dw*(y-h))/Math.sqrt(4*q+dw*dw);
+      };
+      cap.front=()=>center;
+      return cap;
+    }
+    const i=headRings.findIndex(r=>r[0]>=y);
+    const a=headRings[i-1],b=headRings[i],h=b[0]-a[0],t=(y-a[0])/h;
+    const at=k=>a[k]+(b[k]-a[k])*t*t*(3-2*t)
+      +h*t*(1-t)*((1-t)*slopes[i-1][k]-t*slopes[i][k]);
+    const w2=at(1),d2=at(2),center=at(3);
+    const dw=6*t*(1-t)*(b[1]-a[1])/h+(1-t)*(1-3*t)*slopes[i-1][1]+t*(3*t-2)*slopes[i][1];
+    // A broader front arc rounds out the cheeks without inflating the
+    // occiput. Face paint, lashes and brows use the same inverse section.
+    const cheek=.21*smooth(116,240,y)*(1-smooth(290,347,y));
+    const breadth=x=>1+cheek*Math.min(1,x*x/w2);
+    const field=(x,z)=>{
+      const dz=(z-center)/(z>center?breadth(x):1);
+      const q=x*x+dz*dz*w2/d2;
+      return (q-w2)/Math.sqrt(4*q+dw*dw+1);
+    };
+    field.front=x=>center+breadth(x)*Math.sqrt(d2*Math.max(0,1-x*x/w2));
+    return field;
+  }
+
+  // Body sections are [y, centre x, half width, back z, front z].
   const trunk = [
     [302,0,0,0,0], [328,0,34,-33,32], [360,0,29,-28,29],
     [376,0,36,-33,34], [392,0,66,-39,47], [419,0,65,-44,67],
@@ -59,7 +110,6 @@
       const cx = at(1), cz = at(2), rx = Math.sqrt(Math.max(0.01,at(3))), rz = Math.sqrt(Math.max(0.01,at(4)));
       const distance=(x,z) => (Math.sqrt(((x-cx)/rx)**2 + ((z-cz)/rz)**2)-1)*Math.min(rx,rz);
       distance.section={cx,cz,rx,rz};
-      distance.front=x=>cz+rz*Math.sqrt(Math.max(0,1-((x-cx)/rx)**2));
       return distance;
     };
   }
@@ -83,15 +133,54 @@
     const depth=(z-47)/(38-.0025*x*x);
     return (Math.sqrt(height*height+depth*depth)-1)*32;
   }
-  const profiles = [skull,trunk,arm,leg].map(profile);
+  // A rounded helix follows an open C from the cheek to the lobe.
+  // Coordinates along the rim: outward/back, height, facing depth, radius.
+  const helix=[
+    [-17,-5,14,5.5],[-16,-16,14,8],[-9,-25,12,10],
+    [3,-28,9,10.4],[15,-24,7,10.5],[25,-13,7,11.5],
+    [29,1,7,10],[25,15,6,10],[15,24,7,10],
+    [3,29,9.5,11],[-9,29,10,11],[-17,24,9,9]
+  ];
+  const rim=[];
+  for(let j=0;j<helix.length-1;j++){
+    const a=helix[Math.max(0,j-1)],b=helix[j],c=helix[j+1],d=helix[Math.min(j+2,helix.length-1)];
+    for(let k=0;k<7;k++){
+      const t=k/7;
+      rim.push(b.map((x,i)=>x+(c[i]-x)*t*t*(3-2*t)+
+        .5*t*(1-t)*((1-t)*(c[i]-a[i])-t*(d[i]-x))));
+    }
+  }
+  rim.push(helix[helix.length-1]);
+  function earField(x,y,z){
+    const h=y-270, dx=x-128+.13*h, dz=z+8-.08*h;
+    const u=.66*dx-.7513*dz, v=.7513*dx+.66*dz;
+    // Keep a gently concave floor between the rolled edge and the cheek.
+    const r2=((u-1)/22)**2+((h+1)/24)**2;
+    const recess=(4.7-1.4*(1-smooth(0,.8,r2)))*(1-smooth(.56,1.68,r2));
+    const shell=(Math.sqrt((u/39)**2+((v+4+recess)/17)**2+(h/40)**2)-1)*21;
+    let roll=100;
+    for(const q of rim){
+      if(Math.abs(h-q[1])>23)continue;
+      roll=Math.min(roll,Math.sqrt((u-q[0])**2+(h-q[1])**2+(v-q[2])**2)-q[3]);
+    }
+    const tragus=(Math.sqrt(((u+15)/10)**2+((v-8)/6.2)**2+((h-3)/10)**2)-1)*9;
+    // The concha is shallow near the lobe and tucks under the upper roll.
+    const bowl=(Math.sqrt(((u+1)/19)**2+((h+1)/20.5)**2+((v-16)/9.3)**2)-1)*14;
+    const edge=1-smooth(.12,1,r2);
+    const cup=-join(-join(shell,roll,7+3*smooth(0,22,h)),bowl+2.8*edge,5);
+    return join(cup,tragus,6);
+  }
+  const profiles = [headSection,profile(trunk),profile(arm),profile(leg)];
   // Cross sections for clothing anchors share the actual body profiles.
   const rings={trunk:profiles[1],sleeve:profiles[2],leg:profiles[3]};
   Guest.sectionAt=(region,y)=>rings[region]?.(y).section;
   // Analytic front intersections sampled every pixel on the face. Linear
   // interpolation avoids per-frame root searches during blinks and edits.
-  const planes=Array.from({length:202},(_,i)=>profiles[0](125+i).front);
+  const crownY=headRows[0][0],chinY=headRows[headRows.length-1][0];
+  const planes=Array.from({length:chinY-crownY+1},(_,i)=>headSection(crownY+i).front);
   Guest.faceDepth=(x,y)=>{
-    const t=Math.min(200.999,Math.max(0,y-125)), j=Math.floor(t);
+    const t=Math.min(chinY,Math.max(crownY,y))-crownY;
+    const j=Math.min(planes.length-2,Math.floor(t));
     return planes[j](x)*(1-t+j)+planes[j+1](x)*(t-j);
   };
   function slice(y) {
@@ -117,9 +206,10 @@
       let d = body(x,z-hollow*smooth(0,54,-z));
       if (y<370) {
         d = join(d,head(x,z),14);
-        if (y>220 && y<315) {
-          const ear = Math.sqrt(((x-137+(y-267)*0.24)/37)**2+((z+13-(y-267)*0.10)/28)**2+((y-267)/39)**2);
-          d = join(d,(ear-1)*31,3);
+        if(y>218 && y<322 && x>90 && Math.abs(z+9)<56){
+          // A narrow fold against the cheek, a softer root behind the ear.
+          const root=2.5+4*(1-smooth(230,247,y))+3.5*smooth(290,306,y)+6*smooth(12,32,-z);
+          d=join(d,earField(x,y,z),root);
         }
       }
       if (y>363 && y<690) {
@@ -150,6 +240,63 @@
       }
       return d;
     };
+  }
+
+  // Halve the sampling pitch only around the ear at both resolutions. Adjacent
+  // quads share edge vertices, including the transition into the cheek.
+  function refineEars(points,faces){
+    const p=Array.from(points), ids=[],midpoints=new Map();
+    const count=points.length/3;
+    function influence(x,y,z){
+      return smooth(99,116,Math.abs(x))*(1-smooth(43,56,Math.abs(y-270)))
+        *(1-smooth(41,56,Math.abs(z+8)));
+    }
+    const mask=new Float32Array(count);
+    for(let i=0;i<count;i++)mask[i]=influence(p[3*i],p[3*i+1],p[3*i+2]);
+    function midpoint(a,b){
+      if(!mask[a]||!mask[b])return -1;
+      const key=Math.min(a,b)*count+Math.max(a,b);
+      if(midpoints.has(key))return midpoints.get(key);
+      const id=p.length/3;
+      for(let j=0;j<3;j++)p.push(.5*(p[3*a+j]+p[3*b+j]));
+      midpoints.set(key,id);
+      return id;
+    }
+    for(let i=0;i<faces.length;i+=6){
+      const a=faces[i],b=faces[i+1],c=faces[i+2],d=faces[i+5];
+      const ab=midpoint(a,b),bc=midpoint(b,c),cd=midpoint(c,d),da=midpoint(d,a);
+      if(ab<0&&bc<0&&cd<0&&da<0){ids.push(a,b,c,a,c,d);continue;}
+      const m=p.length/3;
+      for(let j=0;j<3;j++)p.push(.25*(p[3*a+j]+p[3*b+j]+p[3*c+j]+p[3*d+j]));
+      const loop=[a,ab,b,bc,c,cd,d,da].filter(id=>id>=0);
+      for(let k=0;k<loop.length;k++)ids.push(loop[k],loop[(k+1)%loop.length],m);
+    }
+    // Recover the curl under the helix lost during lattice relaxation.
+    // Project along the gradient of the same field used to fuse the ear.
+    const result=new Float32Array(p);
+    for(let i=0;i<p.length;i+=3){
+      if(i<points.length&&!mask[i/3])continue;
+      const x=p[i],y=p[i+1],z=p[i+2],at=slice(y);
+      const dx=at(x+.5,z)-at(x-.5,z),dz=at(x,z+.5)-at(x,z-.5);
+      const dy=slice(y+.5)(x,z)-slice(y-.5)(x,z);
+      const strength=influence(x,y,z);
+      const scale=(.46+.33*smooth(-25,2,z))*strength*at(x,z)/Math.max(.35,dx*dx+dy*dy+dz*dz);
+      result[i]-=scale*dx;result[i+1]-=scale*dy;result[i+2]-=scale*dz;
+    }
+    // Smooth only the inserted patch after projection.
+    const sum=new Float32Array(result.length), degree=new Uint8Array(result.length/3);
+    for(let j=0;j<ids.length;j+=3){
+      for(let k=0;k<3;k++){
+        const a=ids[j+k],b=ids[j+(k+1)%3];
+        if(a<count&&!mask[a])continue;
+        degree[a]++;
+        for(let c=0;c<3;c++)sum[3*a+c]+=result[3*b+c];
+      }
+    }
+    for(let i=0;i<degree.length;i++)if(degree[i]){
+      for(let k=3*i;k<3*i+3;k++)result[k]+=.46*(sum[k]/degree[i]-result[k]);
+    }
+    return {points:result,faces:ids};
   }
 
   // Surface nets: one vertex per cell cut by the clay boundary. Every crossed
@@ -193,7 +340,8 @@
       }
     }
     // Relax the quad lattice without bias toward either triangle diagonal.
-    const points = new Float32Array(pos), sum = new Float32Array(pos.length);
+    let points = new Float32Array(pos);
+    const sum = new Float32Array(pos.length);
     const degree = new Uint8Array(pos.length/3);
     function edge(a,b) {
       degree[a]++; degree[b]++;
@@ -206,14 +354,33 @@
         edge(faces[i],faces[i+1]); edge(faces[i+1],faces[i+2]);
         edge(faces[i+2],faces[i+5]); edge(faces[i+5],faces[i]);
       }
-      for (let i=0;i<pos.length;i++) points[i]+=0.68*(sum[i]/degree[Math.floor(i/3)]-points[i]);
+      for (let i=0;i<pos.length;i+=3) {
+        // Keep the inner rim legible after smoothing the surface net.
+        const ear=smooth(110,128,Math.abs(points[i]))*(1-smooth(32,50,Math.abs(points[i+2])))
+          *(1-smooth(36,54,Math.abs(points[i+1]-270)));
+        // Coarse cells would otherwise pull the shallow chin back when
+        // averaged with the underside. Keep the finer studio contour here.
+        const chin=step>4 ? smooth(286,328,points[i+1])*smooth(50,115,points[i+2])
+          *(1-smooth(350,370,points[i+1])) : 0;
+        const amount=.68-.46*ear-.27*chin;
+        for(let k=i;k<i+3;k++)points[k]+=amount*(sum[k]/degree[i/3]-points[k]);
+      }
     }
+    const refined=refineEars(points,faces);
+    points=refined.points;
     let floor=0, crown=100;
     for (let i=1;i<points.length;i+=3) {
       floor=Math.max(floor,points[i]); crown=Math.min(crown,points[i]);
     }
-    for (let i=1;i<points.length;i+=3) points[i]=56+(points[i]-crown)*970/(floor-crown);
-    return { points, faces };
+    // These are the relaxed crown heights used to register the existing rig
+    // at each mesh pitch. Absorb changes in cap sampling above the temples,
+    // so a new head cannot shift the torso, hands or foot contacts.
+    const bindCrown=step===4 ? 56.43148422241211 : 57.159202575683594;
+    for(let i=1;i<points.length;i+=3){
+      const correction=(bindCrown-crown)*(1-smooth(60,162,points[i]));
+      points[i]=56+(points[i]+correction-bindCrown)*970/(floor-bindCrown);
+    }
+    return refined;
   }
 
   // At lawn camera distance each sampling cell projects to roughly one pixel.
@@ -236,7 +403,10 @@
       // Let the studio lighting describe the front surface. Keep the baked
       // contact shadow inside the gap and preserve its falloff from behind.
       const contact=0.30*shade(0,661,0,26,53,43)*(1-.9*smooth(-15,36,z));
-      const occlusion=0.50*shade(0,349,0,60,25,72)+0.4*shade(130,264,-14,16,56,38)
+      const occlusion=0.46*shade(0,349,-4,58,23,58)+0.12*shade(124,268,-24,13,46,26)
+        +0.14*shade(129,267,19,8,42,14)
+        +0.13*shade(137,254,0,19,9,18)
+        +0.09*shade(134,288,-1,18,8,19)
         +0.36*shade(57,467,0,23,71,35)+contact
         +0.14*shade(161,639,53,12,18,13)+0.25*smooth(1004,1028,y);
       colors.set([1-occlusion,1-occlusion*1.20,1-occlusion*1.32],i);
