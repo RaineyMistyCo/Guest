@@ -8,13 +8,21 @@ vm.createContext(env);
 // Include world movement in document order to catch shared names.
 const path=require("node:path");
 const modules=new Set(["vendor/three.min","src/config","src/character-parameters","src/body-surface",
-  "src/fitting","src/motion","character/luna","character/luna-mesh-v2/wig","src/crystal","character/wardrobe","src/character","src/movement"]);
+  "src/fitting","src/motion","character/luna","character/luna-gown/world","character/luna-mesh-v2/wig","src/crystal","character/mechanic","character/mechanic/mesh",
+  "character/mechanic/world","character/wardrobe","src/character","src/movement"]);
 const entry=fs.readFileSync(path.resolve(__dirname,"../index.html"),"utf8");
 for(const [,mod] of entry.matchAll(/<script defer src="\.\/([^"]+)\.js"/g)){
   if(!modules.delete(mod))continue;
   vm.runInContext(fs.readFileSync(path.resolve(__dirname,"..",mod+".js"),"utf8"),env,{filename:mod});
 }
 assert.equal(modules.size,0);
+const studioGown="character/luna-gown/studio.js";
+assert(fs.readFileSync(path.resolve(__dirname,"../character/index.html"),"utf8").includes("./luna-gown/studio.js"));
+vm.runInContext(fs.readFileSync(path.resolve(__dirname,"..",studioGown),"utf8"),env,{filename:studioGown});
+const studioEntry=fs.readFileSync(path.resolve(__dirname,"../character/index.html"),"utf8");
+for(const script of ["mechanic","mechanic/mesh","mechanic/studio"])assert(studioEntry.includes("./"+script+".js"));
+const studioMaps="character/mechanic/studio.js";
+vm.runInContext(fs.readFileSync(path.resolve(__dirname,"..",studioMaps),"utf8"),env,{filename:studioMaps});
 assert.equal(typeof env.Guest.createMotion().speed,"number");
 const {THREE,Guest}=env;
 Guest.contactShadow=root=>{const s=new THREE.Mesh(new THREE.PlaneGeometry(),new THREE.MeshBasicMaterial());s.material.map={dispose(){}};root.add(s);return s;};
@@ -325,6 +333,9 @@ for(const worldView of [true,false]){
   const dressed={...Guest.proportions.classic,...lunar};
   model.setParameters(dressed);
   model.update(.05,0,0,false,"still");
+  const fabrics=model.body.children.filter(mesh=>mesh.name.startsWith("outfit."));
+  const triangles=fabrics.reduce((sum,m)=>sum+m.geometry.index.count/3,0);
+  assert(worldView ? triangles>40000 && triangles<55000 : triangles>200000 && triangles<250000);
   const wig=model.body.getObjectByName("hair.hair").geometry.attributes;
   const crown=model.body.getObjectByName("hair.gold").geometry.attributes.position;
   assert.equal(wig.flow,undefined); // Sculpted fibers need no procedural grain.
@@ -379,6 +390,45 @@ for(const worldView of [true,false]){
     same(model.joints.LeftElbow.rotation.y,0);
     same(model.joints.RightElbow.rotation.y,0);
   }
+  model.setParameters(Guest.proportions.classic);
+  assert.deepEqual(model.getRestPositions(),start);
+  const mechanic=Object.fromEntries(parts.map(k=>[k+"Style","mechanic"]));
+  const workwear={...Guest.proportions.classic,...mechanic};
+  model.setParameters(workwear);
+  model.update(.05,0,0,false,"still");
+  const masked=model.body.geometry.index.count;
+  assert(masked<dressedCount);
+  for(const part of ["hair","outfit","shoes"]){
+    const mesh=model.body.getObjectByName(part+".meshy");
+    const {position,uv}=mesh.geometry.attributes;
+    assert.equal(uv.count,position.count);
+    assert(uv.array.every(v=>v>=0 && v<=1));
+    assert.equal(Guest.mechanicData[worldView?"world":"studio"][part].length,worldView?1:3);
+    if(part==="shoes"){
+      for(const side of [1,-1]){
+        let sole=Infinity;
+        for(let i=0;i<position.count;i++)if(position.getX(i)*side>0)sole=Math.min(sole,position.getY(i));
+        same(sole,0);
+      }
+    }
+  }
+  for(const spec of [...Object.values(Guest.proportions),compact,long,limits(true),limits(false)]){
+    model.setParameters({...spec,...mechanic});
+    for(const mode of ["portrait","wave","run","orb"]){
+      for(let j=0;j<5;j++)model.update(.05,0,mode==="run"?4.1:0,false,mode);
+      for(const layer of model.body.children){
+        assert.equal(layer.userData.style,"mechanic");
+        checkMesh(layer);
+        assert(layer.geometry.index.array.every(i=>i<layer.geometry.attributes.position.count));
+      }
+    }
+  }
+  model.setParameters({...workwear,outfitStyle:"cherry",shoesStyle:"luna"});
+  assert.equal(model.body.geometry.index.count,dressedCount);
+  assert(model.body.getObjectByName("hair.meshy"));
+  assert(!model.body.getObjectByName("outfit.meshy"));
+  model.setParameters(workwear);
+  assert.equal(model.body.geometry.index.count,masked);
   model.setParameters(Guest.proportions.classic);
   assert.deepEqual(model.getRestPositions(),start);
   model.dispose();

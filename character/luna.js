@@ -305,6 +305,31 @@
       transform(null);
     }
   }
+  // Gown meshes use the same Y-down bind coordinates and pose regions as sewn garments.
+  // Each batch contains Int16 XYZ (1/32 unit) and region, then Uint16 triangle indices.
+  function importedGown(kit,batches){
+    const regions=["torso","arm","skirt","cape"];
+    const palette=["#ffe4c8","#483d69","#926087","#ac7fb1","#ffc36a","#6c4d79","#ba95d5"];
+    const finishes=["matte","matte","satin","satin","gold","satin","satin"];
+    const pieces=new Map();
+    for(const [color,count,encoded] of batches){
+      const binary=atob(encoded),data=new Uint8Array(binary.length);
+      for(let i=0;i<data.length;i++)data[i]=binary.charCodeAt(i);
+      const points=new Int16Array(data.buffer,0,count*4),indices=new Uint16Array(data.buffer,count*8);
+      const tint=new window.THREE.Color(palette[color]),finish=finishes[color];
+      if(!pieces.has(finish))pieces.set(finish,{part:"outfit",key:"outfit."+finish,finish,
+        xyz:[],rgb:[],ids:[],regions:[],flow:[]});
+      const part=pieces.get(finish),base=part.xyz.length/3;
+      for(let i=0;i<points.length;i+=4){
+        part.xyz.push(points[i]/32,points[i+1]/32,points[i+2]/32);
+        part.rgb.push(tint.r,tint.g,tint.b);
+        part.regions.push(regions[points[i+3]]);
+      }
+      for(const index of indices)part.ids.push(base+index);
+    }
+    for(const part of pieces.values())kit.addPattern(part);
+  }
+
   Guest.drawLuna=kit=>{
     const {low,grid,bead,sweep,lathe,soft,detail,set,transform}=kit;
     const {star,moon,chain}=Guest.celestialMetal(kit);
@@ -375,122 +400,128 @@
       for(const pattern of Guest.lunaMesh(low))kit.addPattern(pattern);
     }else lunaHair(kit);
 
-    set("outfit","torso");
-    lathe(ivory,[[364,29,29,0],[378,53,47,5],[401,79,60,11],[441,77,75,17],[484,69,69,18],[506,65,65,19]],
-      (a,y,w,d,z)=>[sin(a)*w,y,z+d*cos(a)+1.3*cos(22*a),.94+.06*cos(22*a)],"matte",96);
     function frill(a,y,w,d,z,f){
       const k=1+(.035+.066*f)*cos(16*a);
       return [w*sin(a)*k,y+f*2*cos(16*a),z+d*cos(a)*k,.94+.06*cos(16*a)];
     }
-    lathe(ivory,[[385,40,46],[367,40,44],[356,45,49],[355,49,53],[360,50,54],[381,45,51]],frill,"matte",96);
-    lathe("#765073",[[465,64,68,18],[470,79,76,18],[481,78,75,18],[493,80,76,18],[496,75,69,18]],null,"satin",64);
-    // The hood rolls down at the front, leaving space for the bow.
-    const hood=(a,y,w,d,z)=>[w*sin(a),y+31*pow(abs(cos(a)),3),z+d*cos(a)];
-    lathe(velvet,[[363,39,42,5],[350,65,58,6],[355,87,66,6],[372,99,73,6],
-      [383,97,75,6],[393,103,78,6],[408,92,73,6],[414,62,52,6]],hood,"matte",80);
-    lathe(gold,[[352,62,57,6],[348,68,60,6],[351,74,64,6],[355,77,65,6]],hood,"gold",80);
-    for(const s of sides){
-      set("outfit","arm",(x,y,z)=>[s*x,y,z]);
-      lathe(ivory,[[392,6,10,0],[410,33,35,0],[440,43,46,2],[480,48,50,4],
-        [518,52,55,9],[546,49,52,10],[563,40,43,13],[573,29,31,14]],
-        (a,y,w,d,z)=>{
-          const k=1+(.024+.055*ramp(469,565,y))*cos(10*a+.008*y),u=w*sin(a)*k;
-          return [73+.49*(y-416)+u,y-.48*u*ramp(421,540,y),z+d*k*cos(a),k];
-        },"matte",68);
-      transform((x,y,z)=>[s*(155+.48*y+.88*x),578+.88*y-.48*x,15+z]);
-      lathe("#83608c",[[-19,28,29],[-17,37,39],[1,38,40],[5,34,36],[6,28,28]],null,"satin",48);
-      for(const y of [-14,-2])lathe(gold,[[y-2,37,39],[y,39,41],[y+2,37,39]],null,"gold",40);
-      bead(gold,22,-8,33,7,7,6,"gold");
-      lathe(ivory,[[2,31,32],[11,36,37],[21,42,44],[24,40,42],[19,35,37],[11,25,26]],frill,"matte",96);
-    }
-    // Hem coordinates, embroidery and piping share one surface evaluation.
-    // Each open mantle has a lined reverse and closed edges along both arms.
-    function mantle(short){
-      set("outfit",short?"cape":"skirt");
-      const petals=short?7:5;
-      function point(u,t,offset=0){
-        const edge=short?.085+.42*t:1.46+.06*t;
-        const a=edge+u*(tau-2*edge),f=cos(a),wave=.5+.5*cos(tau*petals*u);
-        const drop=short?25:33;
-        const r=(short?92+106*t:106+107*t)+4*sin(PI*t)-t*wave*6+offset;
-        const d=(short?78+86*t:81+102*t)+offset;
-        const y=(short?382+132*t:405+291*t)-pow(t,3)*drop*wave
-          + (short?(-22*f*t+13*pow(abs(f),3)):0);
-        return [sin(a)*r,y,7+f*d+6*cos(tau*petals*u)*t];
+    const gown=Guest.gownData?.[low?"world":"studio"];
+    if(gown)importedGown(kit,gown);
+    else drawClassicGown();
+
+    function drawClassicGown(){
+      set("outfit","torso");
+      lathe(ivory,[[364,29,29,0],[378,53,47,5],[401,79,60,11],[441,77,75,17],[484,69,69,18],[506,65,65,19]],
+        (a,y,w,d,z)=>[sin(a)*w,y,z+d*cos(a)+1.3*cos(22*a),.94+.06*cos(22*a)],"matte",96);
+      lathe(ivory,[[385,40,46],[367,40,44],[356,45,49],[355,49,53],[360,50,54],[381,45,51]],frill,"matte",96);
+      lathe("#765073",[[465,64,68,18],[470,79,76,18],[481,78,75,18],[493,80,76,18],[496,75,69,18]],null,"satin",64);
+      // The hood rolls down at the front, leaving space for the bow.
+      const hood=(a,y,w,d,z)=>[w*sin(a),y+31*pow(abs(cos(a)),3),z+d*cos(a)];
+      lathe(velvet,[[363,39,42,5],[350,65,58,6],[355,87,66,6],[372,99,73,6],
+        [383,97,75,6],[393,103,78,6],[408,92,73,6],[414,62,52,6]],hood,"matte",80);
+      lathe(gold,[[352,62,57,6],[348,68,60,6],[351,74,64,6],[355,77,65,6]],hood,"gold",80);
+      for(const s of sides){
+        set("outfit","arm",(x,y,z)=>[s*x,y,z]);
+        lathe(ivory,[[392,6,10,0],[410,33,35,0],[440,43,46,2],[480,48,50,4],
+          [518,52,55,9],[546,49,52,10],[563,40,43,13],[573,29,31,14]],
+          (a,y,w,d,z)=>{
+            const k=1+(.024+.055*ramp(469,565,y))*cos(10*a+.008*y),u=w*sin(a)*k;
+            return [73+.49*(y-416)+u,y-.48*u*ramp(421,540,y),z+d*k*cos(a),k];
+          },"matte",68);
+        transform((x,y,z)=>[s*(155+.48*y+.88*x),578+.88*y-.48*x,15+z]);
+        lathe("#83608c",[[-19,28,29],[-17,37,39],[1,38,40],[5,34,36],[6,28,28]],null,"satin",48);
+        for(const y of [-14,-2])lathe(gold,[[y-2,37,39],[y,39,41],[y+2,37,39]],null,"gold",40);
+        bead(gold,22,-8,33,7,7,6,"gold");
+        lathe(ivory,[[2,31,32],[11,36,37],[21,42,44],[24,40,42],[19,35,37],[11,25,26]],frill,"matte",96);
       }
-      function fabric(color,t0,t1,offset,finish){
-        grid(color,detail(224)*2,finish==='gold'?3:detail(30),(a,t)=>{
-          const u=1-abs(a/PI-1),back=a>PI;
-          const [x,y,z]=point(u,t0+(t1-t0)*t,offset-(back?4:0));
-          return [x,y,z,back?.58:.96-.07*cos(tau*petals*u)];
-        },finish);
-      }
-      fabric(short?"#514266":"#49385e",0,1,0,"matte");
-      fabric(gold,short?.928:.965,1.002,2.1,"gold");
-      for(const u of [0,1])trim(path(18,t=>point(u,t,.5)),3.1,[0,0,1]);
-      trim(path(84,u=>point(u,1,0)),2.2,[0,1,0]);
-      for(let j=0;j<petals;j++){
-        const pos=(v,t,d=1)=>point((j+v)/petals,t,d);
-        const [x,y,z]=pos(.5,short?.55:.78,4), a=(.5-(j+.5)/petals)*(short?5.48:3.28);
-        transform((i,h,k)=>[x-i*cos(a)+(k+h*(short?.72:.34))*sin(a),y+h,z-i*sin(a)-(k+h*(short?.72:.34))*cos(a)]);
-        if(!short&&j===2)moon(0,0,1,19,1.47);
-        else star(0,0,0,short?24:17,8,.07,1.1);
-        transform(null);
-        for(let k=0;k<13;k++){
-          const v=(k+.5)/13, f=sin(v*PI);
-          const p=pos(v,(short?.53:.75)+(short?.29:.17)*f);
-          bead(gold,...p,k%6===0?3.2:1.65,2,2.1,"gold",8);
-          if(!low&&k%2===0)bead(gold,...pos(v,.28+.16*sin(k*7+j)),1.4,1.7,1.4,"gold",8);
+      // Hem coordinates, embroidery and piping share one surface evaluation.
+      // Each open mantle has a lined reverse and closed edges along both arms.
+      function mantle(short){
+        set("outfit",short?"cape":"skirt");
+        const petals=short?7:5;
+        function point(u,t,offset=0){
+          const edge=short?.085+.42*t:1.46+.06*t;
+          const a=edge+u*(tau-2*edge),f=cos(a),wave=.5+.5*cos(tau*petals*u);
+          const drop=short?25:33;
+          const r=(short?92+106*t:106+107*t)+4*sin(PI*t)-t*wave*6+offset;
+          const d=(short?78+86*t:81+102*t)+offset;
+          const y=(short?382+132*t:405+291*t)-pow(t,3)*drop*wave
+            + (short?(-22*f*t+13*pow(abs(f),3)):0);
+          return [sin(a)*r,y,7+f*d+6*cos(tau*petals*u)*t];
+        }
+        function fabric(color,t0,t1,offset,finish){
+          grid(color,detail(224)*2,finish==='gold'?3:detail(30),(a,t)=>{
+            const u=1-abs(a/PI-1),back=a>PI;
+            const [x,y,z]=point(u,t0+(t1-t0)*t,offset-(back?4:0));
+            return [x,y,z,back?.58:.96-.07*cos(tau*petals*u)];
+          },finish);
+        }
+        fabric(short?"#514266":"#49385e",0,1,0,"matte");
+        fabric(gold,short?.928:.965,1.002,2.1,"gold");
+        for(const u of [0,1])trim(path(18,t=>point(u,t,.5)),3.1,[0,0,1]);
+        trim(path(84,u=>point(u,1,0)),2.2,[0,1,0]);
+        for(let j=0;j<petals;j++){
+          const pos=(v,t,d=1)=>point((j+v)/petals,t,d);
+          const [x,y,z]=pos(.5,short?.55:.78,4), a=(.5-(j+.5)/petals)*(short?5.48:3.28);
+          transform((i,h,k)=>[x-i*cos(a)+(k+h*(short?.72:.34))*sin(a),y+h,z-i*sin(a)-(k+h*(short?.72:.34))*cos(a)]);
+          if(!short&&j===2)moon(0,0,1,19,1.47);
+          else star(0,0,0,short?24:17,8,.07,1.1);
+          transform(null);
+          for(let k=0;k<13;k++){
+            const v=(k+.5)/13, f=sin(v*PI);
+            const p=pos(v,(short?.53:.75)+(short?.29:.17)*f);
+            bead(gold,...p,k%6===0?3.2:1.65,2,2.1,"gold",8);
+            if(!low&&k%2===0)bead(gold,...pos(v,.28+.16*sin(k*7+j)),1.4,1.7,1.4,"gold",8);
+          }
+        }
+        if(!short)for(const u of [0,1]){
+          const [x,y,z]=point(u,.59,4);
+          chain(path(8,t=>[x,y+t*48,z+10*t]),3,2);
+          star(x,y+58,z+10,14,4,0,1.6);
         }
       }
-      if(!short)for(const u of [0,1]){
-        const [x,y,z]=point(u,.59,4);
-        chain(path(8,t=>[x,y+t*48,z+10*t]),3,2);
-        star(x,y+58,z+10,14,4,0,1.6);
-      }
-    }
-    mantle(false);
-    mantle(true);
-    set("outfit","torso");
-    bow(0,400,101,1.13);
-    star(0,400,117,28,8,0,1.12);
-    star(0,400,126,15,4,0,1.2,"#ae8ec8");
+      mantle(false);
+      mantle(true);
+      set("outfit","torso");
+      bow(0,400,101,1.13);
+      star(0,400,117,28,8,0,1.12);
+      star(0,400,126,15,4,0,1.2,"#ae8ec8");
 
-    set("outfit","skirt");
-    function skirt(a,t,offset=0){
-      const scallop=.5-.5*cos(14*a),pinch=pow(scallop,5);
-      const r=73+t*129+9*sin(PI*t)-pinch*(5+8*t)+offset;
-      const d=71+109*t+10*sin(PI*t)-pinch*(5+8*t)+offset;
-      return [sin(a)*r,489+244*t-19*t*t*t*pow(scallop,2.2),18-10*t+d*cos(a),1-.35*pinch+.09*cos(14*a)];
-    }
-    function underskirt(color,y,r,d,n,drop){
-      lathe(color,[[y-86,r-48,d-48,9],[y-51,r-29,d-29,9],[y-22,r-11,d-11,9],
-        [y,r,d,9],[y+3,r-4,d-4,9],[y-2,r-10,d-10,9],[y-15,r-21,d-21,9]],
-        (a,h,w,b,z)=>{
-          const k=cos(n*a),fold=6*k*ramp(y-68,y,h);
-          return [sin(a)*(w+fold),h-drop*(1-k),z+cos(a)*(b+fold),.91+.09*k];
-        },"matte",216);
-    }
-    underskirt(ivory,774,201,177,32,2);
-    underskirt("#b194cd",744,198,175,28,4);
-    grid("#ad7daa",detail(224),detail(44),(a,t)=>skirt(a,t));
-    grid(gold,detail(224),7,(a,t)=>skirt(a,.96+.042*t,1.6+sin(PI*t)),"gold");
-    trim(path(154,t=>skirt(tau*t,1).slice(0,3)),2.2,[0,1,0]);
-    for(let j=0;j<14;j++){
-      const a=j*tau/14;
-      const local=(t,offset)=>{const [x,y,z]=skirt(a,t,offset);
-        transform((i,h,k)=>[x+cos(a)*(i)+sin(a)*(k+h*.48),y+h,z-sin(a)*i+cos(a)*(k+h*.48)]);
-      };
-      local(.728,4);
-      if(j===1 || j===13 || j===5 || j===9)moon(0,0,0,18,.65);
-      else star(0,0,0,21,8,.12,1.1);
-      local(.868,5);star(0,0,0,7,4,0,1.65);
-      transform(null);
-      for(let k=0;k<14;k+=low?2:1){
-        const b=(k-7)/14;
-        const dot=(t,r)=>bead(gold,...skirt(a+b*tau/14,t,2).slice(0,3),r,r,r,"gold",8);
-        dot(.87-.46*b*b,k%4===0?1.9:1.25);
-        if(!low)dot(.42+.185*sin(5*k+j*3),k%3===0?1.6:.9);
+      set("outfit","skirt");
+      function skirt(a,t,offset=0){
+        const scallop=.5-.5*cos(14*a),pinch=pow(scallop,5);
+        const r=73+t*129+9*sin(PI*t)-pinch*(5+8*t)+offset;
+        const d=71+109*t+10*sin(PI*t)-pinch*(5+8*t)+offset;
+        return [sin(a)*r,489+244*t-19*t*t*t*pow(scallop,2.2),18-10*t+d*cos(a),1-.35*pinch+.09*cos(14*a)];
+      }
+      function underskirt(color,y,r,d,n,drop){
+        lathe(color,[[y-86,r-48,d-48,9],[y-51,r-29,d-29,9],[y-22,r-11,d-11,9],
+          [y,r,d,9],[y+3,r-4,d-4,9],[y-2,r-10,d-10,9],[y-15,r-21,d-21,9]],
+          (a,h,w,b,z)=>{
+            const k=cos(n*a),fold=6*k*ramp(y-68,y,h);
+            return [sin(a)*(w+fold),h-drop*(1-k),z+cos(a)*(b+fold),.91+.09*k];
+          },"matte",216);
+      }
+      underskirt(ivory,774,201,177,32,2);
+      underskirt("#b194cd",744,198,175,28,4);
+      grid("#ad7daa",detail(224),detail(44),(a,t)=>skirt(a,t));
+      grid(gold,detail(224),7,(a,t)=>skirt(a,.96+.042*t,1.6+sin(PI*t)),"gold");
+      trim(path(154,t=>skirt(tau*t,1).slice(0,3)),2.2,[0,1,0]);
+      for(let j=0;j<14;j++){
+        const a=j*tau/14;
+        const local=(t,offset)=>{const [x,y,z]=skirt(a,t,offset);
+          transform((i,h,k)=>[x+cos(a)*(i)+sin(a)*(k+h*.48),y+h,z-sin(a)*i+cos(a)*(k+h*.48)]);
+        };
+        local(.728,4);
+        if(j===1 || j===13 || j===5 || j===9)moon(0,0,0,18,.65);
+        else star(0,0,0,21,8,.12,1.1);
+        local(.868,5);star(0,0,0,7,4,0,1.65);
+        transform(null);
+        for(let k=0;k<14;k+=low?2:1){
+          const b=(k-7)/14;
+          const dot=(t,r)=>bead(gold,...skirt(a+b*tau/14,t,2).slice(0,3),r,r,r,"gold",8);
+          dot(.87-.46*b*b,k%4===0?1.9:1.25);
+          if(!low)dot(.42+.185*sin(5*k+j*3),k%3===0?1.6:.9);
+        }
       }
     }
 

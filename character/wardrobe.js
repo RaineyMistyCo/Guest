@@ -229,7 +229,7 @@
   function patterns(low,style){
     const cacheKey=style+":"+low;
     if(templates.has(cacheKey))return templates.get(cacheKey);
-    const result=buildGeometry(low,style==="luna"?Guest.drawLuna:null);
+    const result=buildGeometry(low,style==="mechanic"?Guest.drawMechanic:style==="luna"?Guest.drawLuna:null);
     templates.set(cacheKey,result);
     return result;
   }
@@ -571,10 +571,9 @@
   function tailor(x,y,z,region,p,v){
     const s=sign(x),fat=p.build-1;
     if(region==="wig" || region==="wigMetal"){
-      if(p.hairStyle==="luna"){
-        // The moon and the combed locks share the same frame, including
-        // the portions that fall past the neck onto the shoulders.
-        const cape=p.outfit && p.outfitStyle==="luna";
+      if(p.hairStyle==="luna" || p.hairStyle==="mechanic"){
+        // Imported hair uses one head frame even for tips below the neck.
+        const cape=p.hairStyle==="luna" && p.outfit && p.outfitStyle==="luna";
         const ease=cape && region!=="wigMetal" ? ramp(345,565,y)*ramp(0,118,-z)*(1-.6*ramp(135,253,abs(x))) : 0;
         return v.set(x*unit*p.headSize,vertical(350,p)+(350-y)*unit*p.headSize,
           unit*(z*p.headSize-ease*(36+162*(.91-p.headSize))));
@@ -590,7 +589,14 @@
       if(y>345)v.y-=unit*(y-345)*p.headSize;
       return v;
     }
-    if(region==="arm"){
+    if(region==="trousers")return Guest.fitTrousers(x,y,z,p,v);
+    if(region==="glove"){
+      // The last few millimetres extend beyond the bare-hand mask.
+      shape(x,min(y,660),z,p,v);
+      v.y-=max(0,y-660)*unit*p.handSize;
+      return v;
+    }
+    if(region==="arm" || region==="sleeve"){
       const center=73+.49*(y-416)+.10*max(0,y-509);
       shape(s*center,y,12*ramp(455,570,y),p,v);
       const mass=1+.62*fat+.7*(p.handSize-1)*ramp(545,580,y);
@@ -623,6 +629,13 @@
     if(region==="face"||region==="eye")return [4,4,0];
     const i=x>0?5:11;
     if(region==="arm")return y<470?[2,i,ramp(388,418,y)]:[i,i+1,ramp(479,550,y)];
+    if(region==="glove")return [i+1,i+2,ramp(569,617,y)];
+    if(region==="sleeve")return [2,i,ramp(378,424,y)*ramp(55,87,abs(x))];
+    if(region==="trousers" && y>=573){
+      if(y<724)return [0,i+3,ramp(581,696,y)*max(ramp(0,32,abs(x)),ramp(642,707,y))];
+      if(y<870)return [i+3,i+4,ramp(722,840,y)];
+      return [i+4,i+5,ramp(898,967,y)];
+    }
     if(region==="shoe")return [i+4,i+5,ramp(898,967,y)];
     if(y<516)return [2,1,ramp(440,514,y)];
     return [1,0,ramp(517,573,y)];
@@ -635,14 +648,16 @@
 
     let p;
     // Build only the selected meshes. Turnaround cameras share these buffers.
-    function attach(style,{key,part,finish,xyz,rgb,ids,regions,flow}){
+    function attach(style,{key,part,finish,xyz,rgb,ids,regions,flow,uv,maps,seams}){
       const g=new THREE.PlaneGeometry(), Attr=g.attributes.position.constructor;
       g.deleteAttribute("uv").deleteAttribute("normal");
       g.setAttribute("position",new Attr(xyz,3).setUsage(THREE.DynamicDrawUsage));
-      g.setAttribute("color",new Attr(rgb,3));
+      if(uv)g.setAttribute("uv",new Attr(uv,2));
+      else g.setAttribute("color",new Attr(rgb,3));
       g.setIndex(ids);
-      const m=new THREE.MeshStandardMaterial({vertexColors:true,side:2,roughness:finishes[finish],
+      const m=new THREE.MeshStandardMaterial({vertexColors:!uv,side:2,roughness:finishes[finish],
         metalness:finish==="gold" ? .30 : 0});
+      if(maps)Guest.dressMechanic(m,maps,part);
       if(finish==="hair" && !low && flow.length){
         g.setAttribute("flow",new Attr(flow,3));
         m.onBeforeCompile=combedFinish;
@@ -657,7 +672,7 @@
       // streaming all the strand positions and normals again each frame.
       if(part==="hair"){
         mesh.matrixAutoUpdate=false;
-        layers.push({mesh,part,finish,xyz,regions,rest:g.attributes.position.array,eyes:[],skirt:[]});
+        layers.push({mesh,part,finish,xyz,regions,seams,rest:g.attributes.position.array,eyes:[],skirt:[]});
         return;
       }
       const rest=new Float32Array(xyz.length),skin=new Float32Array(xyz.length);
@@ -669,13 +684,14 @@
         if(region==="cape")cape.push(j);
         if(region==="skirt"||region==="bag"||region==="strap")skirt.push(j);
       }
-      layers.push({mesh,part,finish,xyz,regions,skin,rest,eyes,skirt,cape});
+      layers.push({mesh,part,finish,xyz,regions,seams,skin,rest,eyes,skirt,cape});
     }
 
     // Keep the underlying editable mesh intact. Only skip triangles fully
     // inside fabric, so elbows and feet cannot poke through when bent.
     function mask(){
-      const key=Number(p.outfit)+2*Number(p.shoes);
+      const workwear=p.outfit && p.outfitStyle==="mechanic";
+      const key=Number(p.outfit)+2*Number(p.shoes)+4*Number(workwear);
       if(masks.has(key)){body.geometry.setIndex(masks.get(key));return;}
       const keep=[],index=original.array;
       for(let i=0;i<index.length;i+=3){
@@ -683,7 +699,10 @@
         for(let k=i;k<i+3;k++){
           const j=index[k]*3, x=abs(points[j]),y=points[j+1];
           const arm=y<671 && x>88+max(0,y-497)*.36;
-          if(!(p.shoes&&y>883) && !(p.outfit&&y>378&&y<(arm?572:713))){
+          const workwearArm=y<670 && x>59+max(0,y-462)*.42;
+          const clothed=workwear ? y>(x<40?396:378) && (workwearArm ? y<456 || y>587 : y<878)
+            : p.outfit && y>378 && y<(arm?572:713);
+          if(!(p.shoes&&y>883) && !clothed){
             covered=false;break;
           }
         }
@@ -709,7 +728,7 @@
       const refitHair=!p || p.hair!==next.hair || p.hairStyle!==next.hairStyle ||
         (next.hairStyle==="luna" && (p.outfit!==next.outfit || p.outfitStyle!==next.outfitStyle)) ||
         ["height","neck","headSize"].some(k=>p[k]!==next[k]);
-      if(!p || next.outfit!==p.outfit || next.shoes!==p.shoes){
+      if(!p || next.outfit!==p.outfit || next.shoes!==p.shoes || next.outfitStyle!==p.outfitStyle){
         p=next;mask();
       }
       p=next;
@@ -734,6 +753,18 @@
         g.attributes.position.needsUpdate=true;
         if(part!=="hair")g.attributes.position.array.set(rest);
         updateNormals(g);
+        if(l.seams){
+          const n=g.attributes.normal.array,seams=l.seams;
+          for(let j=0;j<seams.length;j+=2){
+            const a=seams[j],b=seams[j+1];
+            n[a]+=n[b];n[a+1]+=n[b+1];n[a+2]+=n[b+2];
+          }
+          for(let j=0;j<seams.length;j+=2){
+            const a=seams[j],b=seams[j+1];
+            sample.fromArray(n,a).normalize().toArray(n,a);
+            sample.toArray(n,b);
+          }
+        }
         if(part==="hair")continue;
         l.normals??=new Float32Array(rest.length);
         l.normals.set(g.attributes.normal.array);
@@ -785,7 +816,10 @@
             const side=sign(xyz[i]),wave=side>0?motion.wave:0;
             const lift=motion.orb?1:max(0,-swing*side,wave);
             if(!lift)continue;
-            const f=lift*ramp(393,488,xyz[i+1])*ramp(23,99,xyz[i+2]);
+            // The imported mantle shares vertices with the blouse and bow.
+            // Fade the lift across both seams instead of pulling the ribbons along.
+            const panel=Guest.gownData ? ramp(38,92,abs(xyz[i]))*(1-ramp(473,509,xyz[i+1])) : 1;
+            const f=lift*panel*ramp(393,480,xyz[i+1])*ramp(16,96,xyz[i+2]);
             out[i+2]+=unit*49*f;
             out[i+1]+=unit*(8+39*wave)*f;
           }

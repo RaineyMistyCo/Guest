@@ -44,7 +44,8 @@
     if (typeof source.skinColor === "string" && /^#[0-9a-f]{6}$/i.test(source.skinColor)) result.skinColor = source.skinColor.toLowerCase();
     for(const k of ["hair","features","outfit","shoes"]){
       if(typeof source[k]==="boolean")result[k]=source[k];
-      if(source[k+"Style"]==="luna")result[k+"Style"]="luna";
+      const style=source[k+"Style"];
+      if(style==="luna" || style==="mechanic")result[k+"Style"]=style;
     }
     return result;
   }

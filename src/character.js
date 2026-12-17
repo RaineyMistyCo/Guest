@@ -173,10 +173,12 @@
         inverseBind[i].makeTranslation(-a.x,-a.y,-a.z);
       });
       wardrobe.fit(p);
-      const crown=p.hairStyle==="luna" ? -57 : -12;
+      // Include the ponytail in the spacing between front, side and rear views.
+      const [crown,radius]=p.hairStyle==="mechanic" ? [-72,345] :
+        p.hairStyle==="luna" ? [-57,320] : [-12,239];
       const height=shape(0,p.hair?crown:56,0,p,point).y;
       const headExtent=(height-(676*p.height+83*(p.neck-1))*unit)/2;
-      const headWidth=Math.max(shape(p.hair?(p.hairStyle==='luna'?320:239):174,267,0,p,point).x*2,
+      const headWidth=Math.max(shape(p.hair?radius:174,267,0,p,point).x*2,
         unit*p.headSize*304);
       metrics={ height, headCenter:height-headExtent, headExtent, headWidth,
         width: Math.max(headWidth,shape(230,631,0,p,point).x*2) };
@@ -245,6 +247,12 @@
         joints[i+5].rotation.set(stride*(0.36+running*(worldView?0.06:0.21))-bend*0.27,0,0);
       }
       motion.apply(named,joints,gait);
+      if(motion.state.portrait && p.outfit && p.outfitStyle==="mechanic"){
+        // Rest the gloved left hand just above the tool belt.
+        named.LeftShoulder.rotation.set(-.09,0,.98);
+        named.LeftElbow.rotation.set(-.09,0,-1.91);
+        named.LeftWrist.rotation.z=-.13;
+      }
       if(motion.state.orb)crystal??=Guest.crystalAction(joints,anchors,worldView);
       crystal?.pose(p,motion.state);
       deform();

@@ -25,7 +25,8 @@
     let motion = "idle", editor="wear", section=0;
     const wear={hair:["樱桃短发","hair"],features:["雀斑微笑","face"],outfit:["背带裙与挎包","outfit"],shoes:["玛丽珍鞋袜","shoes"]};
     const luna={hair:"星月长卷发",features:"半眸浅笑",outfit:"星绣披肩裙",shoes:"星结短靴"};
-    const collections={cherry:"樱桃套装",luna:"星月套装"};
+    const mechanic={hair:"护目镜高马尾",features:"挑眉雀斑笑脸",outfit:"工具腰带工装",shoes:"搭扣工装靴"};
+    const collections={cherry:"樱桃套装",luna:"星月套装",mechanic:"机械师套装"};
     const allParts=value=>Object.fromEntries(Object.keys(wear).map(key=>[key,value]));
     const groups=Guest.SCULPT_GROUPS;
     const pages={
@@ -144,6 +145,7 @@
       }
     }
     let viewKey = "", refineAt=0;
+    window.addEventListener("guest:texture-ready",()=>{viewKey="";});
     function resize() {
       viewKey = "";
       width = Math.max(1, container.clientWidth);
@@ -263,13 +265,15 @@
         });
         const rows=Object.entries(wear).map(([key,[cherry,image]])=>{
           const style=parameters[key+"Style"];
-          const label=style==="luna"?luna[key]:cherry;
-          const ref="./references/"+(style==="luna"?"luna/":"")+image+".png";
+          const labels={cherry,luna:luna[key],mechanic:mechanic[key]};
+          const label=labels[style];
+          const ref=style==="mechanic"?"./design/护目镜机械师手办-5.png":
+            "./references/"+(style==="luna"?"luna/":"")+image+".png";
           return `<div class="wear-row">
-            <a href="${ref}" target="_blank" rel="noopener" title="打开${label}参考图"><img src="${ref}" alt="${label}参考图"></a>
+            <a href="${ref}" target="_blank" rel="noopener" title="打开${label}参考图"><img class="${style}-${image}" src="${ref}" alt="${label}参考图"></a>
             <select data-style="${key}" aria-label="切换款式，当前为${label}">
-              <option value="cherry" ${style==="cherry"?"selected":""}>${cherry}</option>
-              <option value="luna" ${style==="luna"?"selected":""}>${luna[key]}</option>
+              ${Object.entries(labels).map(([value,name])=>
+                `<option value="${value}" ${style===value?"selected":""}>${name}</option>`).join("")}
             </select>
             <button type="button" data-part="${key}" aria-label="${label}" aria-pressed="${parameters[key]}"><span></span></button>
           </div>`;
