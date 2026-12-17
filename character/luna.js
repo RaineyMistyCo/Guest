@@ -371,7 +371,9 @@
       [-9,303.7,lip,1.26,.7],[0,305.6,lip,1.22,.63],[9,303.7,lip,1.38,.73],
       [16,298.8,lip,1.75,.82],[17.35,297.55,lip,.25,.2]],1);
 
-    lunaHair(kit);
+    if(Guest.lunaMesh){
+      for(const pattern of Guest.lunaMesh(low))kit.addPattern(pattern);
+    }else lunaHair(kit);
 
     set("outfit","torso");
     lathe(ivory,[[364,29,29,0],[378,53,47,5],[401,79,60,11],[441,77,75,17],[484,69,69,18],[506,65,65,19]],

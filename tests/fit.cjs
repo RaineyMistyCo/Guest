@@ -2,13 +2,13 @@
 // build and the production IIFEs. Only the canvas shadow is stubbed.
 "use strict";
 const fs=require("node:fs"),vm=require("node:vm"),assert=require("node:assert/strict");
-const env={AbortController,console,addEventListener(){},URLSearchParams,clearTimeout,setTimeout};
+const env={atob,location:{search:""},AbortController,console,addEventListener(){},URLSearchParams,clearTimeout,setTimeout};
 env.window=env;
 vm.createContext(env);
 // Include world movement in document order to catch shared names.
 const path=require("node:path");
 const modules=new Set(["vendor/three.min","src/config","src/character-parameters","src/body-surface",
-  "src/fitting","src/motion","character/luna","src/crystal","character/wardrobe","src/character","src/movement"]);
+  "src/fitting","src/motion","character/luna","character/luna-mesh-v2/wig","src/crystal","character/wardrobe","src/character","src/movement"]);
 const entry=fs.readFileSync(path.resolve(__dirname,"../index.html"),"utf8");
 for(const [,mod] of entry.matchAll(/<script defer src="\.\/([^"]+)\.js"/g)){
   if(!modules.delete(mod))continue;
@@ -327,7 +327,9 @@ for(const worldView of [true,false]){
   model.update(.05,0,0,false,"still");
   const wig=model.body.getObjectByName("hair.hair").geometry.attributes;
   const crown=model.body.getObjectByName("hair.gold").geometry.attributes.position;
-  if(!worldView)assert.equal(wig.flow.count,wig.position.count);
+  assert.equal(wig.flow,undefined); // Sculpted fibers need no procedural grain.
+  assert(wig.color.array.every((v,i)=>v===wig.color.array[i%3]));
+  assert(wig.position.count>(worldView?10000:45000));
   const waves=wig.position.array.slice(),band=crown.array.slice();
   let top=-Infinity,bottom=Infinity,extent=0;
   for(let i=0;i<waves.length;i+=3){
@@ -335,8 +337,8 @@ for(const worldView of [true,false]){
     bottom=Math.min(bottom,waves[i+1]);
     extent=Math.max(extent,Math.abs(waves[i]));
   }
-  assert(Math.abs(top-vertical(-56,dressed))<6*span);
-  assert(Math.abs(bottom-vertical(350,dressed)+296*span)<14*span);
+  assert(Math.abs(top-vertical(-24,dressed))<6*span);
+  assert(Math.abs(bottom-vertical(350,dressed)+330*span)<14*span);
   assert(top<=model.getMetrics().height+span && extent<=model.getMetrics().headWidth/2);
   for(const change of [{outfit:false},{outfitStyle:"cherry"}]){
     model.setParameters({...dressed,...change});

@@ -289,6 +289,7 @@
     }
     if(draw){
       draw({low,grid,bead,lathe,sweep,detail,curve,soft,
+        addPattern(pattern){groups.set(pattern.key,pattern);},
         locks:()=>makeLocks(low,grid,false),
         set(slot,zone,transform){part=slot;region=zone;map=transform;},
         transform(fn){map=fn;}
@@ -569,12 +570,12 @@
   // just because its radius crosses the body's shoulder-to-wrist seam.
   function tailor(x,y,z,region,p,v){
     const s=sign(x),fat=p.build-1;
-    if(region==="wig"){
+    if(region==="wig" || region==="wigMetal"){
       if(p.hairStyle==="luna"){
         // The moon and the combed locks share the same frame, including
         // the portions that fall past the neck onto the shoulders.
         const cape=p.outfit && p.outfitStyle==="luna";
-        const ease=cape ? ramp(345,565,y)*ramp(0,118,-z)*(1-.6*ramp(135,253,abs(x))) : 0;
+        const ease=cape && region!=="wigMetal" ? ramp(345,565,y)*ramp(0,118,-z)*(1-.6*ramp(135,253,abs(x))) : 0;
         return v.set(x*unit*p.headSize,vertical(350,p)+(350-y)*unit*p.headSize,
           unit*(z*p.headSize-ease*(36+162*(.91-p.headSize))));
       }
@@ -642,7 +643,7 @@
       g.setIndex(ids);
       const m=new THREE.MeshStandardMaterial({vertexColors:true,side:2,roughness:finishes[finish],
         metalness:finish==="gold" ? .30 : 0});
-      if(finish==="hair" && !low){
+      if(finish==="hair" && !low && flow.length){
         g.setAttribute("flow",new Attr(flow,3));
         m.onBeforeCompile=combedFinish;
       }
