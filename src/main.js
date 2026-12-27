@@ -89,11 +89,12 @@ function start() {
       history.replaceState(history.state,"",url.href);
     } catch { /* Invalid optional pose: use the normal spawn. */ }
   }
-  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const reducedMotion = window.siteMotion;
   let contextLost = false;
   let last = performance.now();
   let interval=0, carry=0;
   let elapsed = 0;
+  let lastRender = -Infinity;
   let lastActive = last, lastDraw = last;
   let animationDt = 0;
   const cast = Guest.contactShadow(graphics.scene,0.75,0.32);
@@ -175,7 +176,7 @@ function start() {
     animationDt=Math.min(.06,animationDt+dt);
     // Keep input sampling at display frequency, even while the scenery rests.
     if (controls.x || controls.z || state.speed || !character.isStanding() || pendingAppearance) lastActive=now;
-    if (now-lastActive>1200 && now-lastDraw<40) return;
+    if (now-lastActive>1200 && now-lastDraw<(reducedMotion.matches ? 250 : 40)) return;
     lastDraw=now;
 
     if (pendingAppearance) {
@@ -193,6 +194,8 @@ function start() {
     animationDt=0;
     world.update(elapsed, reducedMotion.matches,state,dt);
     view.update(dt,state);
+    if (reducedMotion.matches && now - lastRender < 48) return;
+    lastRender = now;
     graphics.draw(view.camera, character.root.position, reducedMotion.matches || fixed);
   }
 
