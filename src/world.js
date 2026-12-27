@@ -275,10 +275,52 @@
     }
     const ripples=glints.build(root,"Ripples");
     for(const [name,q] of batches)q.build(root,"Garden "+name);
+    // The island stays in world space. Opacity changes do not move trees.
+    root.updateWorldMatrix(true,true);
+    root.traverse(node=>{
+      if(node===rotor || node===ripples)return;
+      node.matrixAutoUpdate=false;
+      node.matrixWorldAutoUpdate=false;
+    });
+    // The orthographic camera pans without rotating. Project static bounds
+    // once, then move only the viewport. Thin garden patches fit a rectangle
+    // much more tightly than the default bounding sphere.
+    let patches, previousX, previousY, previousZ, previousWidth, previousHeight;
+    function cull(camera) {
+      const position=camera.position;
+      if(position.x===previousX && position.y===previousY && position.z===previousZ &&
+         previousWidth===camera.right && previousHeight===camera.top)return;
+      previousX=position.x; previousY=position.y; previousZ=position.z;
+      previousWidth=camera.right; previousHeight=camera.top;
+      camera.updateMatrixWorld();
+      const view=camera.matrixWorldInverse;
+      if(!patches) {
+        const basis=view.clone().setPosition(0,0,0);
+        patches=[];
+        for(const mesh of root.children) {
+          if(mesh.matrixAutoUpdate || !mesh.isMesh)continue;
+          const geometry=mesh.geometry;
+          if(!geometry.boundingBox)geometry.computeBoundingBox();
+          const box=geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld).applyMatrix4(basis);
+          patches.push({mesh,box});
+        }
+      }
+      const x=-view.elements[12], y=-view.elements[13];
+      const left=x+camera.left-0.02, right=x+camera.right+0.02;
+      const bottom=y+camera.bottom-0.02, top=y+camera.top+0.02;
+      for(const {mesh,box} of patches) {
+        mesh.visible=box.max.x>=left && box.min.x<=right && box.max.y>=bottom && box.min.y<=top;
+      }
+    }
+    let lastX, lastZ, fading=false;
     // Depth test is retained when fading a tree in front of the player.
     function update(time,reduced,state,dt){
       rotor.rotation.z=reduced?0.48:0.48-time*0.42;
       ripples.position.x=reduced?0:0.16*sin(time*1.35);
+      if(!fading && lastX===state.x && lastZ===state.z)return;
+      lastX=state.x;
+      lastZ=state.z;
+      fading=false;
       for(const prop of canopies){
         const dz=prop.z-state.z;
         const front=dz>=-0.14 && dz<prop.h*1.23+0.35 && abs(state.x-prop.x)<prop.r+0.28;
@@ -286,11 +328,12 @@
         if(prop.alpha===target)continue;
         prop.alpha=THREE.MathUtils.damp(prop.alpha,target,15,dt);
         if(abs(prop.alpha-target)<0.01)prop.alpha=target;
+        else fading=true;
         const mat=prop.obj.material;
         mat.opacity=prop.alpha;
       }
     }
-    return {root,obstacles,ground,constrain,update};
+    return {root,obstacles,ground,constrain,update,cull};
   }
   Guest.createWorld=createWorld;
 })();

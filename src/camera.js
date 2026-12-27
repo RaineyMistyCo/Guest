@@ -13,7 +13,16 @@
       gain = max(0.34, 1 - space / reach);
     }
     function track(value, dt) {
-      const next = origin + (value - origin) * gain;
+      if (dt > 0 && value === origin && center === origin && target === origin && velocity === 0) return center;
+      // Absorb tiny movements near the starting point. Blend back to the
+      // original framing before the player reaches the edge of the plaza.
+      const offsetFromStart = value - origin;
+      const radius = Math.abs(offsetFromStart);
+      const t = min(1, max(0, (radius - 0.12) / 0.24));
+      const lag = radius <= 0.12 ? radius : 0.12 + 0.12 * t * (2 - t);
+      const recovery = THREE.MathUtils.smoothstep(radius, 0.36, 4);
+      const next = origin + Math.sign(offsetFromStart) * gain * (radius - lag * (1 - recovery));
+      if (next === target && center === target && velocity === 0) return center;
       if (dt <= 0) {
         center = target = next;
         velocity = 0;
@@ -29,7 +38,8 @@
       center = next - 2 * slope / rate + (offset + change) * decay;
       velocity = slope + (velocity - slope - rate * change) * decay;
       target = next;
-      if (Math.abs(center-target) < 0.00001 && Math.abs(velocity) < 0.0001) {
+      // A stopped camera must not keep shifting every background pixel.
+      if (slope === 0 && Math.abs(center-target) < 0.0005 && Math.abs(velocity) < 0.005) {
         center = target;
         velocity = 0;
       }

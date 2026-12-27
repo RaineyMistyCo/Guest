@@ -196,6 +196,7 @@ function start() {
     view.update(dt,state);
     if (reducedMotion.matches && now - lastRender < 48) return;
     lastRender = now;
+    world.cull(view.camera);
     graphics.draw(view.camera, character.root.position, reducedMotion.matches || fixed);
   }
 

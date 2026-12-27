@@ -22,22 +22,26 @@
       depthTest:false, depthWrite:false, toneMapped:false,
       vertexShader:`
         varying vec2 coord;
+        varying vec2 relative;
+        uniform vec2 span;
+        uniform vec3 player;
         void main() {
           coord = uv;
+          relative = (uv-player.xy)*span / vec2(0.76,1.52);
           gl_Position = vec4(position.xy,0.,1.);
         }`,
       fragmentShader:`
         uniform sampler2D picture;
-        uniform vec2 shift, span;
-        uniform vec3 player;
+        uniform vec2 shift;
         varying vec2 coord;
+        varying vec2 relative;
         void main() {
           vec4 color = texture2D(picture,coord);
           // Integrate a short exposure along the pan, using this frame only.
           // Nothing from an earlier pose survives a direction change.
-          if (dot(shift,shift)>0.0) {
-            vec2 p = (coord-player.xy)*span / vec2(0.76,1.52);
-            float amount = smoothstep(1.0,1.85,dot(p,p));
+          float radius2 = dot(relative,relative);
+          if (dot(shift,shift)>0.0 && radius2>1.0) {
+            float amount = smoothstep(1.0,1.85,radius2);
             vec2 d = shift * amount;
             color = color*0.28
               + 0.23*(texture2D(picture,coord-d)+texture2D(picture,coord+d))
@@ -72,9 +76,11 @@
       } else shift.set(0,0);
       previous.copy(camera.position);
       ready = true;
-      player.copy(position);
-      player.y += 1.16;
-      player.project(camera).multiplyScalar(0.5).addScalar(0.5);
+      if (shift.lengthSq()>0) {
+        player.copy(position);
+        player.y += 1.16;
+        player.project(camera).multiplyScalar(0.5).addScalar(0.5);
+      }
       renderer.render(screen,lens);
     }
     return {resize,reset,draw};
