@@ -58,6 +58,25 @@ body {
 
 #location svg { width: 27px; }
 
+[data-estate-member] {
+  position: fixed;
+  top: calc(max(18px, env(safe-area-inset-top)) + 50px);
+  left: max(18px, env(safe-area-inset-left));
+  margin: 0;
+  padding: 5px 10px;
+  border-radius: 24px;
+  background: #fff9e9f5;
+  color: #68462d;
+  font: 13px system-ui, sans-serif;
+}
+@media (max-width: 390px) {
+  [data-estate-member] { top: calc(max(18px, env(safe-area-inset-top)) + 100px); }
+}
+/* Keep Estate's fallback link clear of the touch sprint button. */
+@media (pointer: coarse), (max-width: 760px) {
+  body > a[aria-label="返回 Hall 首页"] { bottom: max(140px, calc(env(safe-area-inset-bottom) + 100px)) !important; }
+}
+
 #character-link {
   right: max(18px, env(safe-area-inset-right));
   color: #325e55;
