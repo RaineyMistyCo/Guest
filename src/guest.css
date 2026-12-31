@@ -70,4 +70,48 @@ footer {
   bottom: max(var(--edge), env(safe-area-inset-bottom));
   border-radius: 30px;
   padding: 7px 15px 7px 10px;
+
+}
+main canvas {touch-action:none;cursor:grab}
+main canvas:active {cursor:grabbing}
+[hidden] {display:none!important}
+button, .build, #placement, dialog, output {font:600 14px/1.5 system-ui,sans-serif;color:var(--ink)}
+button {background:none;border:none;padding:10px;border-radius:12px;cursor:pointer}
+button:enabled:hover {background:#dcefdc}
+button:disabled {opacity:.5}
+nav button {display:block;width:100%;text-align:left;padding:12px;font-size:15px}
+.build,#placement,dialog,output {
+  position:fixed;
+  background:var(--paper);
+  border:0;
+  box-shadow:0 4px 0 #23667730,0 9px 28px #2553562b;
+  border-radius:22px;
+}
+.build,#placement {
+  right:max(var(--edge),env(safe-area-inset-right));
+  bottom:max(var(--edge),env(safe-area-inset-bottom));
+}
+.build {display:flex;gap:9px;align-items:center;background:#ffdc87;color:#4c402c;padding:13px 22px;text-decoration:none;font-size:16px;border-radius:28px}
+.build:hover {background:#ffe7a7}
+.build svg {width:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linejoin:round}
+#placement {padding:12px 16px}
+#placement strong {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px;font-size:16px}
+#hint {font-size:12px;color:#59776c}
+.commands,.line,#list section {display:flex;gap:4px;align-items:center;justify-content:space-between}
+.commands {margin-top:8px}
+#confirm {background:#246b57;color:white}
+dialog {max-height:72dvh;width:min(420px,82vw);padding:14px}
+dialog::backdrop {background:#25585652}
+.line {padding:0 6px;font-size:18px}
+#close {font-size:22px}
+#list section {padding:8px 4px;border-top:1px solid #e2e6da;flex-wrap:wrap}
+#list b {margin-right:auto;overflow-wrap:anywhere}
+.picked {background:#dcefdc}
+output {top:14%;left:50%;transform:translateX(-50%);padding:10px 16px}
+@media(max-width:700px){
+  #placement {bottom:calc(80px + env(safe-area-inset-bottom));padding:10px}
+  .commands button {padding:8px}
+  .build {padding:11px 15px;font-size:14px}
+  footer {padding:6px 9px}
+  output {width:75vw;text-align:center}
 }

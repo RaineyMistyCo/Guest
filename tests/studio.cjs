@@ -1,0 +1,92 @@
+// Optional browser integration test. Supply Playwright and set EDGE_PATH or use bundled Chromium.
+"use strict";
+const assert=require("node:assert/strict");
+const {pathToFileURL}=require("node:url");
+const path=require("node:path");
+const {chromium}=require("playwright");
+
+(async()=>{
+  const browser=await chromium.launch({
+    executablePath:process.env.EDGE_PATH||undefined,
+    args:["--enable-unsafe-swiftshader","--use-angle=swiftshader"]
+  });
+  try {
+    const page=await browser.newPage({viewport:{width:1160,height:740},reducedMotion:"reduce"});
+    const errors=[];
+    page.on("pageerror",error=>errors.push(error));
+    page.on("dialog",dialog=>dialog.accept());
+    await page.route("https://estate.raineymisty.com/**",route=>route.abort());
+    await page.goto(pathToFileURL(path.join(__dirname,"../index.html")).href);
+    const click=selector=>page.locator(selector).first().click();
+    const source=page.locator("#source");
+    const waitForStatus=text=>page.waitForFunction(value=>document.querySelector("#status").textContent.includes(value),text);
+    await click(".build");
+    await click("#library");
+    await click('.entry:has-text("空白作品") button:text("打开")');
+    await click('#shelf button:text("木板")');
+    const board=await source.inputValue();
+    const r=await page.locator("#scene").boundingBox();
+    const x=r.x+r.width/2,y=r.y+r.height/2-40;
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    await page.mouse.move(x+100,y-20,{steps:5});
+    await page.mouse.up();
+    assert.notEqual(await source.inputValue(),board);
+    await click("#undo");
+    assert.equal(await source.inputValue(),board);
+    await click('#inspector button:text("操作")');
+    await click('dialog button:text("开孔")');
+    await waitForStatus("4 件");
+    await click("#undo");
+    await click('#categories button:text("物件")');
+    await click('#shelf button:text("苹果")');
+    await click('#inspector button:text("操作")');
+    await click('#content .choices button:text-is("上")');
+    assert.match(await source.inputValue(),/固定\(上/);
+    await click("#group");
+    await page.locator('[aria-label="函数名"]').fill("果盘");
+    await page.locator('#dialog input[type=checkbox]').first().check();
+    await click('#content button:text("创建函数")');
+    const recipe=await source.inputValue();
+    assert.match(recipe,/果盘\(宽1\)/);
+    await click("#code");
+    await source.fill("main = 未知函数()");
+    await waitForStatus("找不到");
+    assert(await page.locator("#place").isDisabled());
+    await source.fill(recipe);
+    await waitForStatus("已生成");
+    await click("#visual");
+    await click("#save");
+    await click("#place");
+    await click("#turn");
+    await click("#confirm");
+    await page.reload();
+    await click("summary");
+    await click("#works");
+    assert.equal(await page.locator("#list section").count(),1);
+    await click('#list button:text-is("编辑")');
+    await click("#code");
+    await source.fill("main = 上(木板, 苹果)");
+    await click("#run");
+    await click("#place");
+    await page.waitForSelector("#confirm");
+    assert.equal(await page.locator("#confirm").textContent(),"确认更新");
+    await click("#confirm");
+    await page.setViewportSize({width:390,height:844});
+    await click("summary");
+    await click("#works");
+    assert.equal(await page.locator("#list section").count(),1);
+    await click('#list button:text("收起")');
+    await click(".build");
+    await click("#library");
+    await click('.entry:has-text("环形花圃") button:text("打开")');
+    const original=await source.inputValue();
+    await page.locator(".lock").first().check();
+    await click("#random");
+    assert((await source.inputValue()).startsWith("半径 = 1.75"));
+    await click("#undo");
+    assert.equal(await source.inputValue(),original);
+    assert.deepEqual(errors,[]);
+    console.log("Guest studio, visual editing, code, local storage and island placement passed");
+  }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

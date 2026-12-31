@@ -1,14 +1,25 @@
 # Guest
 
-[Guest 首页](./index.html) 以 45° 斜俯视角展示海面。右上角菜单可开关海面动效或返回 Hall。系统偏好减少动态效果时，海面默认静止。
+[Guest 首页](./index.html) 是自己的岛，右下角进入独立的[建造室](./build/index.html)。可直接用支持 WebGL 2 的浏览器打开，无需安装依赖。右上角菜单可管理岛上作品、复位视角、切换海面动效或返回 Hall。
+
+## 造第一件作品
+
+1. 打开建造室，先试试「杏子小屋」。在「搭建」中选中小屋，改屋瓦颜色，拖动宽度滑块。切到「代码」能看到同一处改动。
+2. 在「作品集」里打开「空白作品」可以从零开始。添加木板和苹果，选中苹果，点「操作」，以木板为基准选「上」。如果想让苹果自由落下，贴合前取消「固定连接」。
+3. 勾选作品结构中的零件，点「组合成函数」，命名并选出想调整的参数。点「保存」存入本机作品集。「插入」可以在另一个作品中调用这份设计。
+4. 「放到岛上」进入摆放预览。点击草地选位置，旋转、缩放后确认。点岛上的作品或菜单里的「岛上作品」可以移动、收起或编辑副本。编辑后回到岛上再选原位更新或另摆一份。
+
+建造室草稿、作品集和岛上已确认的副本分别保存在当前浏览器的本地存储里。清除站点数据会丢失这些内容。通过作品集导出、导入 `.guest.json` 分享或备份单件作品。不同设备尚不共用岛屿。建议持续使用同一网址，本地文件和网站的存储可能相互独立。
 
 [角色工作台](./character/index.html) 独立保留，可直接打开本地文件换装和调整体型。三维预览需要支持 WebGL 2 的浏览器。
 
-[生成式设计](./GENERATIVE-DESIGN.md) 记录下一阶段的建造与分享设想。
+[语言手册](./build/LANGUAGE.md) 说明已实现的写法、编译过程和限制。[生成式设计](./GENERATIVE-DESIGN.md) 记录初始设想和后续议题。
+
+运行 `node tests/build.cjs` 检查语言、示例、几何和土地。可选浏览器测试 `node tests/studio.cjs` 需要本机可用的 Playwright 和 Chromium，或设置 `EDGE_PATH` 指向 Edge 可执行文件。测试使用独立浏览器上下文，不写入个人作品集。
 
 ## 风车岛存档
 
-[archive/windmill-island](https://github.com/RaineyMistyCo/Guest/tree/archive/windmill-island) 保留完整旧版。主分支不加载地图。要复用素材，可以直接查看[地形与河道](https://github.com/RaineyMistyCo/Guest/blob/716e9dd85d155dea037d1db03c1821bf4a3d74c7/src/island.js)、[场景网格](https://github.com/RaineyMistyCo/Guest/blob/716e9dd85d155dea037d1db03c1821bf4a3d74c7/src/scenery.js)和[风车、木桥与花木](https://github.com/RaineyMistyCo/Guest/blob/716e9dd85d155dea037d1db03c1821bf4a3d74c7/src/world.js)。
+[archive/windmill-island](https://github.com/RaineyMistyCo/Guest/tree/archive/windmill-island) 保留完整旧版。主分支的建造岛单独生成。要复用旧素材，可以直接查看[地形与河道](https://github.com/RaineyMistyCo/Guest/blob/716e9dd85d155dea037d1db03c1821bf4a3d74c7/src/island.js)、[场景网格](https://github.com/RaineyMistyCo/Guest/blob/716e9dd85d155dea037d1db03c1821bf4a3d74c7/src/scenery.js)和[风车、木桥与花木](https://github.com/RaineyMistyCo/Guest/blob/716e9dd85d155dea037d1db03c1821bf4a3d74c7/src/world.js)。
 
 ## 角色工作台
 

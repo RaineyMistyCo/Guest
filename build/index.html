@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>建造室 · Guest</title>
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
+  <link rel="stylesheet" href="studio.css">
+  <script defer src="../vendor/three.min.js"></script>
+  <script defer src="language.js"></script>
+  <script defer src="compiler.js"></script>
+  <script defer src="examples.js"></script>
+  <script defer src="library.js"></script>
+  <script defer src="objects.js"></script>
+  <script defer src="view.js"></script>
+  <script defer src="studio.js"></script>
+</head>
+<body>
+  <header>
+    <a href="../index.html" id="back" aria-label="返回岛屿" title="返回岛屿">
+      <svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+      <img src="../favicon.svg" alt=""><strong>建造室</strong>
+    </a>
+    <div class="title"><input id="title" maxlength="28" aria-label="作品名"><span id="saved"></span></div>
+    <div class="row">
+      <button id="library">作品集</button>
+      <button id="save" title="保存作品 Ctrl+S">保存</button>
+      <button id="place" class="accent">放到岛上 <span>↗</span></button>
+    </div>
+  </header>
+  <main>
+    <section id="viewport" aria-label="三维预览">
+      <canvas id="scene" aria-label="拖动旋转，滚轮或双指缩放，右键拖动平移"></canvas>
+      <div id="viewbar" class="row float">
+        <button id="home" title="复位视角" aria-label="复位视角"><svg viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg></button>
+        <button id="top">俯视</button>
+        <button id="minus" aria-label="缩小">−</button><button id="plus" aria-label="放大">＋</button>
+      </div>
+      <div class="float" id="previewActions"><button id="test">▷ 试放</button></div>
+      <div class="tips" id="tips">拖动旋转 · 滚轮缩放 · 右键平移</div>
+      <div class="float" id="materials">
+        <div class="row" id="categories"></div>
+        <div id="shelf"></div>
+      </div>
+    </section>
+    <aside>
+      <div class="row tabs">
+        <button id="visual" aria-pressed="true">搭建</button>
+        <button id="code" aria-pressed="false">&lt;/&gt; 代码</button>
+        <div class="fill"></div>
+        <button id="undo" aria-label="撤销" title="撤销 Ctrl+Z">↶</button>
+        <button id="redo" aria-label="重做" title="重做 Ctrl+Y">↷</button>
+        <button id="guide" aria-label="语言手册" title="语言手册">?</button>
+      </div>
+      <div id="status" role="status"></div>
+      <div id="controls">
+        <div class="row spread section"><strong>作品结构</strong><button id="group">组合成函数</button></div>
+        <div id="outline"></div>
+        <div id="inspector"></div>
+      </div>
+      <div id="editor" hidden>
+        <div class="row spread section"><strong>Guest · v1</strong><button id="run">运行 Ctrl ↵</button></div>
+        <div id="text">
+          <pre id="lines" aria-hidden="true"></pre>
+          <div id="buffer">
+            <pre id="highlight" aria-hidden="true"></pre>
+            <textarea aria-label="生成式源码" id="source" maxlength="32000" spellcheck="false" wrap="off" autocapitalize="off"></textarea>
+          </div>
+        </div>
+        <div id="suggestions" class="row"></div>
+        <div id="cursor"></div>
+      </div>
+      <div class="row tools">
+        <button id="random">⚄ 随机变化</button>
+        <button id="seed" title="只改变随机函数的种子"></button>
+      </div>
+    </aside>
+  </main>
+  <footer>
+    <span class="construction" data-estate-member>Under Construction</span>
+    <script async src="https://estate.raineymisty.com/member.js" referrerpolicy="no-referrer"></script>
+    <a id="hall" href="https://www.raineymisty.com/">返回 Hall ↗</a>
+  </footer>
+  <dialog id="dialog">
+    <div class="row spread"><h2 id="heading"></h2><button id="close" aria-label="关闭">×</button></div>
+    <div id="content"></div>
+  </dialog>
+  <output id="notice" hidden></output>
+</body>
+</html>

@@ -1,20 +1,7 @@
-(() => {
-  const canvas = document.querySelector("main canvas");
+window.GuestLang.addOcean = function(scene, paint) {
   const waves = document.querySelector("#waves");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   waves.checked = !reduced.matches;
-  const gl = canvas.getContext("webgl2", { alpha: true });
-  if (!gl || !window.THREE) {
-    waves.parentElement.remove();
-    return;
-  }
-
-  const renderer = new THREE.WebGLRenderer({ canvas, context: gl });
-  const scene = new THREE.Scene();
-  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
-  camera.position.set(0, 20, 20);
-  camera.lookAt(0, 0, 0);
-
   const time = { value: 0 };
   const material = new THREE.ShaderMaterial({
     uniforms: { time },
@@ -70,31 +57,17 @@
       }
     `,
   });
-  const surface = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
+  const surface = new THREE.Mesh(new THREE.PlaneGeometry(420, 420), material);
   surface.rotation.x = -Math.PI / 2;
   surface.position.y = -0.30;
   scene.add(surface);
-
-  function resize() {
-    const { clientWidth: width, clientHeight: height } = canvas;
-    const half = Math.max(5, Math.min(9, height / 120));
-    camera.top = half;
-    camera.bottom = -half;
-    camera.right = half * width / height;
-    camera.left = -camera.right;
-    camera.updateProjectionMatrix();
-    surface.scale.set(camera.right * 2.1, half * 3.2, 1);
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
-    renderer.setSize(width, height, false);
-    renderer.render(scene, camera);
-  }
 
   let frame, last;
   function animate(now) {
     if (now - last >= 1000 / 30) {
       time.value += Math.min(now - last, 100) / 1000;
       last = now;
-      renderer.render(scene, camera);
+      paint();
     }
     frame = requestAnimationFrame(animate);
   }
@@ -109,8 +82,5 @@
   });
   waves.addEventListener("change", syncMotion);
   document.addEventListener("visibilitychange", syncMotion);
-  window.addEventListener("resize", resize);
-  canvas.addEventListener("webglcontextrestored", resize);
-  resize();
   syncMotion();
-})();
+};
