@@ -39,13 +39,22 @@
     }
     return geometry(verts,indices);
   }
-  function gable() {
-    const v=[],ix=[];
-    const a=[-.5,0,.5],b=[.5,0,.5],c=[0,1,.5],d=[-.5,0,-.5],e=[.5,0,-.5],f=[0,1,-.5];
-    for(const tri of [[a,b,c],[d,f,e],[a,d,b],[d,e,b],[a,c,d],[c,f,d],[b,e,c],[e,f,c]]){
-      const n=v.length/3;v.push(...tri.flat());ix.push(n,n+1,n+2);
+  // A shallow arched clay tile. The exposed edge is thicker than the lap.
+  function tile() {
+    const vertices=[],faces=[];
+    for(let i=0;i<=12;i++){
+      const z=i/12-.5,arch=.68*(1-4*z*z);
+      for(const [x,y] of [[-.5,0],[.5,0],[.5,.32],[-.5,.32]])
+        vertices.push(x,arch+y*(x>0?1:.45)-.5,z);
+      const offset=i*4;
+      if(i===12)break;
+      for(let j=0;j<4;j++){
+        const a=offset+j,b=offset+(j+1)%4;
+        faces.push(a,b,b+4,a,b+4,a+4);
+      }
     }
-    return geometry(v,ix);
+    faces.push(0,2,1,0,3,2,48,49,50,48,50,51);
+    return geometry(vertices,faces);
   }
   function cloth() {
     const geo=new T.PlaneGeometry(1,1,80,2);
@@ -59,7 +68,7 @@
   const shapes={
     box:plank(), ball:new T.SphereGeometry(.5,14,10), bud:new T.SphereGeometry(.5,8,6),
     pole:new T.CylinderGeometry(.5,.5,1,18), cone:new T.CylinderGeometry(.16,.5,1,14),
-    ridge:gable(),fabric:cloth()
+    tile:tile(),fabric:cloth()
   };
   function draw(parent,parts,selected=null) {
     const batches=new Map(), special=new Map();
@@ -84,32 +93,6 @@
     const ball=(...args)=>put("ball",...args);
     const bud=(...args)=>put("bud",...args);
     const pole=(...args)=>put("pole",...args);
-    function roof(w,h,d,color) {
-      const a=Math.atan2(h,w/2),len=Math.hypot(w/2,h);
-      put("ridge",milk,0,0,0,w*.84,h*.91,d*.82);
-      const n=Math.min(22,Math.max(4,Math.ceil(d/.34)));
-      const step=d/n;
-      for(const s of [-1,1]){
-        box(color,s*w/4,h/2,0,len,.135,d,-s*a);
-        for(let j=0;j<n;j++) {
-          const z=step*(j+.5)-d/2;
-          pole(j%3?color:new T.Color(color).multiplyScalar(.86),s*w/4,h/2+.048,z,.19,len,step*.94,pi/2-s*a);
-        }
-        for(let j=1;j<4;j++){
-          box(new T.Color(color).multiplyScalar(.8),s*(w*j/8+.05*Math.sin(a)),h*(1-j/4)+.12*Math.cos(a),0,.036,.04,d,-s*a);
-        }
-        for(const end of [-1,1])box(wood,s*w/4,h/2,end*d*.496,len+.09,.2,.14,-s*a);
-      }
-      pole(color,0,h,0,.28,d+.19,.28,0,0,pi/2);
-      const r=Math.min(w*.21,h*.54);
-      for(const end of [-1,1]){
-        const z=end*(d*.41+.014);
-        pole(wood,0,h*.34,z,r,.09,r,0,0,pi/2);
-        pole(glass,0,h*.34,z+end*.046,r*.78,.06,r*.78,0,0,pi/2);
-        box(milk,0,h*.34,z+end*.085,r*.8,.05,.04);
-        box(milk,0,h*.34,z+end*.085,.05,r*.8,.04);
-      }
-    }
     for(const part of parts) {
       const {name,hue,dims:[w,h,d],bend}=part;
       const color=palette[hue], shade=new T.Color(color).multiplyScalar(.75);
@@ -127,7 +110,7 @@
           break;
         }
         case "柱": pole(color,0,h/2,0,w,h,d);break;
-        case "屋顶": roof(w,h,d,color);break;
+        case "瓦片": put("tile",color,0,h/2,0,w,h,d);break;
         case "窗":
           box(color,0,h*.5,0,w,h,d*.65);
           box(glass,0,h*.5,.066,w*.79,h*.79,.036);
@@ -139,10 +122,6 @@
           box(wood,0,h*.5,0,w,h,.12);
           box(color,0,h*.466,.068,w*.85,h*.932,.048);
           for(const s of [-1,0,1])box(shade,w*s*.214,h*.444,.094,w*.012,h*.84,.012);
-          pole(milk,0,h*.69,.098,w*.46,.04,w*.46,0,0,pi/2);
-          pole(glass,0,h*.69,.12,w*.36,.02,w*.36,0,0,pi/2);
-          box(milk,0,h*.69,.14,w*.36,.042,.023);
-          box(milk,0,h*.69,.14,.042,w*.36,.023);
           ball("#ffbc3b",w*.3,h*.4,.143,.116,.12,.12);
           break;
         case "灯":

@@ -3,10 +3,39 @@
   const G=GuestLang;
   const prefix="guest.build.v1.";
   const state=new Map();
+  // Upgrade only saved v1 recipes that actually called the former built-in.
+  // Keep the generated definitions visible and editable, even in old drafts.
+  function upgrade(p){
+    if(!valid(p)||!p.source.includes("屋顶"))return p;
+    let defs;
+    try{defs=G.parse(p.source).defs;}catch{return p;}
+    if(defs.has("屋顶"))return p;
+    const changes=[];
+    for(const def of defs.values()){
+      if(def.params.includes("屋顶"))continue;
+      G.walk(def.body,n=>{
+        if(n.kind!=="call"||n.name!=="屋顶")return;
+        const args=n.args.map(a=>p.source.slice(a.start,a.end));
+        changes.push([n,"屋顶("+args.concat(["5","1.45","4","赤陶"].slice(args.length)).join(", ")+")"]);
+      });
+    }
+    if(!changes.length)return p;
+    let recipe=G.roofRecipe;
+    for(const name of ["瓦面","半坡","山墙"]){
+      let next=name;
+      while(defs.has(next))next+="_";
+      recipe=recipe.replaceAll(name,next);
+    }
+    return {...p,source:recipe+"\n"+G.patch(p.source,changes)};
+  }
   function read(key,fallback) {
     try {
       const text=localStorage.getItem(prefix+key);
-      return text?JSON.parse(text):fallback;
+      const value=text?JSON.parse(text):fallback;
+      if(key==="draft")return upgrade(value);
+      if(key==="library")return value.map(upgrade);
+      if(key==="land")return value.map(slot=>({...slot,project:upgrade(slot.project)}));
+      return value;
     } catch {return state.get(key)??fallback;}
   }
   function write(key,value) {
@@ -35,7 +64,7 @@
   function incoming(){
     if(!location.hash.startsWith("#copy="))return;
     try {
-      const value=JSON.parse(decodeURIComponent(location.hash.slice(6)));
+      const value=upgrade(JSON.parse(decodeURIComponent(location.hash.slice(6))));
       if(valid(value))return {name:value.name,source:value.source,seed:value.seed,id:id(),version:1,
         placement:typeof value.placement==="string"?value.placement:undefined};
     } catch { /* Report an invalid copy instead of changing the current work. */ }
@@ -68,5 +97,5 @@
     }
     return {text,name:names.get("main")};
   }
-  G.store={read,write,valid,example,link,incoming,id,include};
+  G.store={read,write,valid,example,link,incoming,id,include,upgrade};
 })();

@@ -9,6 +9,8 @@
   <script defer src="../vendor/three.min.js"></script>
   <script defer src="language.js"></script>
   <script defer src="compiler.js"></script>
+  <script defer src="editing.js"></script>
+  <script defer src="chips.js"></script>
   <script defer src="examples.js"></script>
   <script defer src="library.js"></script>
   <script defer src="objects.js"></script>
@@ -46,6 +48,7 @@
     <aside>
       <div class="row tabs">
         <button id="visual" aria-pressed="true">搭建</button>
+        <button id="chips" aria-pressed="false">气泡</button>
         <button id="code" aria-pressed="false">&lt;/&gt; 代码</button>
         <div class="fill"></div>
         <button id="undo" aria-label="撤销" title="撤销 Ctrl+Z">↶</button>
@@ -58,8 +61,20 @@
         <div id="outline"></div>
         <div id="inspector"></div>
       </div>
+      <div id="formulas" hidden>
+        <div class="row spread section">
+          <select id="kind" aria-label="积木类别">
+            <option>变量与函数</option><option>空间操作</option><option>物质</option><option>颜色</option>
+          </select>
+          <button id="define">＋ 新变量</button>
+        </div>
+        <div id="symbols"></div>
+        <div id="chipHint">点气泡选值，或把上方名称拖到参数上</div>
+        <div id="expressions"></div>
+        <button id="append">＋ 添加到 main</button>
+      </div>
       <div id="editor" hidden>
-        <div class="row spread section"><strong>Guest · v1</strong><button id="run">运行 Ctrl ↵</button></div>
+        <div class="row section"><strong class="fill">Guest · v1</strong><button id="format">整理代码</button><button id="run">运行 Ctrl ↵</button></div>
         <div id="text">
           <pre id="lines" aria-hidden="true"></pre>
           <div id="buffer">

@@ -7,7 +7,7 @@ const base=path.join(__dirname,"..");
 const env={AbortController,console};
 env.window=env;
 vm.createContext(env);
-for (const script of ["build/language","build/compiler","build/library","build/examples","src/island"])
+for (const script of ["build/language","build/compiler","build/library","build/examples","build/editing","src/island"])
   vm.runInContext(fs.readFileSync(path.join(base,script+".js"),"utf8"),env,{filename:script});
 const {compile,examples,land,store,patch,Diagnostic}=env.GuestLang;
 function near(a,b){assert(Math.abs(a-b)<1e-6,a+" != "+b);}
@@ -17,6 +17,10 @@ function bad(text,pattern){
 
 for(const [name,text] of Object.entries(examples)){
   const r=compile(text,617);
+  const formatted=env.GuestLang.format(text);
+  assert.equal(env.GuestLang.format(formatted),formatted,name);
+  const layout=parts=>parts.map(({name,hue,dims,m})=>({name,hue,dims,m}));
+  assert.deepEqual(layout(compile(formatted,617).parts),layout(r.parts));
   assert.equal(r.parts.length===0,name==="空白作品");
   assert.deepEqual(compile(text,617).parts,r.parts);
   assert(r.box.size.every(Number.isFinite));
@@ -68,7 +72,43 @@ for(const [s,pattern] of [
   ["木板(1",/右|）|\)/],["main = window.alert(1)",/换行/],["__proto__()",/找不到/],
   ["函数(x,x)=x\nmain=花",/不同/],["a(x)=x\nmain=a()",/参数/],
   ["开孔(木板,4,1)",/超出/],["裁切(花,1,1,1)",/板材/],["缩放(球,0)",/缩放/],
-  ["一排(屋顶,220)",/复杂/],["(".repeat(120)+"花"+")".repeat(120),/过深/]
+  ["阵列(树,22,22)",/复杂/],["(".repeat(120)+"花"+")".repeat(120),/过深/]
 ]) bad(s,pattern);
+const {fieldsFor,appendCall,format,materials,describe,grid}=env.GuestLang;
+const cottage=compile(examples["杏子小屋"]);
+assert(!materials.has("屋顶")&&materials.has("瓦片"));
+assert(cottage.parts.filter(p=>p.name==="瓦片").length>100);
+assert(!compile(examples["双坡瓦顶"]).parts.some(p=>p.name==="窗"));
+assert(cottage.defs.has("屋顶"));
+assert.equal(compile("门").parts.length,1);
+const old=store.upgrade({name:"旧屋",source:"main = 屋顶(4, 2)",seed:7});
+assert(compile(old.source).parts.some(p=>p.name==="瓦片"));
+assert.equal(store.upgrade(old).source,old.source);
+assert.equal(fieldsFor(cottage,0).map(x=>x.label).join(","),"屋瓦,宽度,进深");
+for(const index of [1,2,3,4])assert(!fieldsFor(cottage,index).some(f=>f.parent==="引用参数"));
+assert.equal(describe(cottage.roots[3]),"摆放一排花（玫瑰）");
+assert.match(describe(cottage.roots[4]),/一排.*花.*雪白/);
+assert.equal(fieldsFor(compile("缩放(球, 1)"),0)[0].label,"整体倍率");
+assert.equal(fieldsFor(compile("宽=3\nf(宽)=木板(宽)\nmain=f(1)"),0).length,1);
+const row=compile("次数=4\nf(n)=一排(花,n)\ng(x)=f(x)\nmain=组合(g(次数), g(5))");
+for(const index of [0,1]){
+  const count=grid(fieldsFor(row,index)[0]);
+  assert.equal(count.snap(3.7),4);
+  assert.equal(count.max,64);
+  assert.equal(count.step,1);
+}
+const tile=grid(fieldsFor(compile("瓦片(0.56, 0.12, 0.36)"),0)[1]);
+assert.equal(tile.min,1);
+assert.equal(tile.snap(.12),12);
+const angle=grid({label:"转角",n:{value:0}});
+assert.equal(angle.snap(400),180);
+assert.equal(angle.snap(-47),-45);
+for(const s of ["组合()","组合(门,)","组合(门 // 注释\n)","组合(门, # 注释\n)","组合（门，）","门"]){
+  const next=appendCall(compile(appendCall(compile(s),"窗")),"一排(花, 4, 1)");
+  assert(!/\n\s*,/.test(next),next);
+  assert.equal(compile(next).parts.length,s==="组合()"?5:6);
+  if(s.includes("注释"))assert(next.includes("注释"));
+}
+assert.equal(format("main=组合(门\n,窗)"),"main = 组合(\n  门,\n  窗\n)");
 try{compile("// 示例\nmain = 坏名字");assert.fail();}catch(e){assert.equal(e.line,2);assert.equal(e.column,8);}
 console.log("Guest language, materials, templates, placement and error limits passed");

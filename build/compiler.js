@@ -18,7 +18,7 @@
   matter("砖","宽 高 深 颜色",[.6,.28,.3,3],size);
   matter("土","宽 高 深 颜色",[3,.2,3,13],size);
   matter("柱","直径 高 颜色",[.24,2,0],([d,h])=>[d,h,d]);
-  matter("屋顶","宽 高 深 颜色",[5,1.45,4,3],size,12);
+  matter("瓦片","长 拱高 宽 颜色",[.56,.1,.36,3],size);
   matter("窗","宽 高 颜色",[.92,1.05,2],([w,h])=>[w,h,.2],4);
   matter("门","宽 高 颜色",[1.02,1.86,8],([w,h])=>[w,h,.2],4);
   matter("绳","跨度 下垂 粗细 颜色",[3,.5,.06,1],([w,h,d])=>[w+d,h+d,d],4);
@@ -34,7 +34,7 @@
   }
   op("组合","物 …",0); op("固定","物 …",1); op("锚定","物");
   op("摆放","物 左右 高度 前后 转角",4); op("移动","物 左右 高度 前后");
-  op("旋转","物 左右转 抬头 侧倾",2); op("缩放","物 横 竖 纵",2); op("镜像","物");
+  op("旋转","物 左右转 抬头 侧倾",2); op("缩放","物 宽度倍率 高度倍率 深度倍率",2); op("镜像","物");
   for(const dir of ["上","下","左","右","前","后","种植"]) op(dir,"基准 物 间距",2);
   op("裁切","板 宽 高 深"); op("开孔","板 宽 高 横偏移 底高",3);
   op("弯曲","板 拱高"); op("染色","物 颜色");
@@ -43,7 +43,7 @@
   op("上四角","基准 物 内缩",2); op("下四角","基准 物 内缩",2);
   op("沿线","物 数量 横距 高差 纵距"); op("随机","下限 上限");
   op("选择","选项 …",1); op("序号","",0); ops.get("序号").max=0;
-  for(const name of ["正弦","余弦","绝对值"]) op(name,"数");
+  for(const name of ["正弦","余弦","绝对值","平方根","反正切","向上取整"]) op(name,"数");
   for(const name of ["最小","最大"]) op(name,"数 …",1);
 
   // Row-major 3 x 4 affine matrices. The compiler runs without a renderer.
@@ -176,6 +176,13 @@
       if(name==="正弦")return Math.sin(num(0)*deg);
       if(name==="余弦")return Math.cos(num(0)*deg);
       if(name==="绝对值")return Math.abs(num(0));
+      if(name==="反正切")return Math.atan(num(0))/deg;
+      if(name==="向上取整")return Math.ceil(num(0));
+      if(name==="平方根"){
+        const x=num(0);
+        if(x<0)error("平方根需要非负数");
+        return Math.sqrt(x);
+      }
       if(name==="最小"||name==="最大")return (name==="最小"?Math.min:Math.max)(...args.map((_,i)=>num(i)));
       if(name==="组合"||name==="固定"){
         const result=args.flatMap((_,i)=>obj(i));

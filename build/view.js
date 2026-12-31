@@ -176,7 +176,7 @@
     observer.observe(canvas);
     canvas.addEventListener("webglcontextrestored",resize);
     resize();
-    return {events,set,scene,frame,paint,zoom:changeZoom,top(){pitch=1.569;yaw=0;project();},
+    return {events,set,scene,frame,paint,ground,zoom:changeZoom,top(){pitch=1.569;yaw=0;project();},
       focus(x,y,z){target.set(x,y,z);project();},
       select(root){if(root!==selected)set(parts,root);}
     };

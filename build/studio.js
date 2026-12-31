@@ -33,7 +33,7 @@
   const incoming=S.incoming();
   let project=S.read("draft",null);
   if(!S.valid(project))project=S.example("杏子小屋");
-  let result,error,selected=0,code=false,fields=[],queued,drag,test,dirty=false;
+  let result,error,selected=0,code=false,bubbles=false,fields=[],queued,drag,test,dirty=false;
   dirty=project.source!==G.examples[project.name]&&!library().some(p=>
     p.id===project.id&&p.source===project.source&&p.seed===project.seed&&p.name===project.name);
   const undo=[],redo=[],marked=new Set(),locks=new Set();
@@ -41,8 +41,9 @@
   const current=()=>result?.roots[selected];
   const round=v=>Math.round(v*1000)/1000;
   const raw=node=>project.source.slice(node.start,node.end);
-  const posKey=i=>({start:i,end:i});
   const cut=(node,text)=>G.patch(project.source,[[node,text]]);
+  const drawChips=G.chipEditor({button,element,modal,tell,showCode:reveal,
+    edit:(text,index)=>{locks.clear();marked.clear();replace(text,index);}});
   function buttons(){
     $("undo").disabled=!undo.length;
     $("redo").disabled=!redo.length;
@@ -106,7 +107,7 @@
     $("status").className=e?"error":"";
     $("status").textContent=e?
       "行 "+(e.line||1)+" · 列 "+(e.column||1)+"　"+e.message+"（预览保留上次结果）":
-      "✓ 已生成　"+result.parts.length+" 件物质　·　"+result.box.size.map(round).join(" × ")+" m";
+      "✓ 已生成　"+result.parts.length+" 件物质　·　"+result.box.size.map(v=>Math.round(v*100)).join(" × ")+" cm";
     buttons();
   }
   function render(fit=false,updateUI=true) {
@@ -115,7 +116,7 @@
     const previous=result;
     try {result=G.compile(project.source,project.seed);}
     catch(e){message(e); return false;}
-    if(code&&previous){
+    if((code||bubbles)&&previous){
       const size=Math.max(1,...previous.box.size),now=Math.max(1,...result.box.size);
       if(now/size>1.5||size/now>1.5||result.box.center.some((v,i)=>Math.abs(v-previous.box.center[i])>size))fit=true;
     }
@@ -148,13 +149,15 @@
     to.push(snapshot());
     const {selected:i,...prev}=from.pop();
     project=prev;selected=i;marked.clear();locks.clear();
-    sync();render();saveDraft();dirty=true;
+    sync();if(!render())tab(true);saveDraft();dirty=true;
   }
-  function tab(active){
-    code=active;
+  function tab(active,showChips=false){
+    code=active;bubbles=showChips;
     $("editor").hidden=!code;
-    $("controls").hidden=code;
-    $("visual").setAttribute("aria-pressed",!active);
+    $("formulas").hidden=!bubbles;
+    $("controls").hidden=code||bubbles;
+    $("visual").setAttribute("aria-pressed",!active&&!bubbles);
+    $("chips").setAttribute("aria-pressed",bubbles);
     $("code").setAttribute("aria-pressed",active);
     if(code)lines();
     else if(!error)visual();
@@ -171,6 +174,13 @@
   $("redo").onclick=()=>restore(redo,undo);
   $("visual").onclick=()=>{if(render())tab(false);else reveal();};
   $("code").onclick=()=>tab(true);
+  $("chips").onclick=()=>{if(render())tab(false,true);else reveal();};
+  $("format").onclick=()=>{
+    if(!render()){reveal();return;}
+    const text=G.format(project.source);
+    if(text!==project.source)replace(text);
+    tell("已整理代码");
+  };
   $("run").onclick=()=>render(true);
   $("status").onclick=()=>{if(error)reveal();};
   $("title").oninput=()=>{project.name=$("title").value;dirty=true;saveDraft();};
@@ -202,6 +212,7 @@
     const k=e.key.toLowerCase();
     if(k==="s"){e.preventDefault();save();}
     if(k==="enter"){e.preventDefault();render(true);}
+    if(k==="f"&&e.shiftKey){e.preventDefault();$("format").click();}
     if(k==="z"||k==="y"){
       e.preventDefault();$(k==="y"||e.shiftKey?"redo":"undo").click();
     }
@@ -210,12 +221,9 @@
   // Only rewrite the affected span. New siblings are appended inside main.
   function add(text,prefix=""){
     if(!render()){reveal();return;}
-    const {body,roots}=result;
-    const change=roots===body.args?cut(posKey(body.end-1),
-      (roots.length&&!/,\s*$/.test(raw(body).slice(0,-1))?",":"")+"\n  "+text+"\n"):
-      cut(body,"组合(\n  "+raw(body)+",\n  "+text+"\n)");
-    if(replace(prefix+change,roots.length,{fit:true})){
-      marked.clear();locks.clear();tab(false);
+    const change=G.appendCall(result,text);
+    if(replace(prefix+change,result.roots.length,{fit:true})){
+      marked.clear();locks.clear();tab(false,bubbles);
       $("outline").scrollTop=$("outline").scrollHeight;
       $("controls").scrollTop=0;
     }
@@ -236,9 +244,14 @@
     viewer?.select(current()?.start??null);
     if(code)reveal(current());
     visual();
+    if(!code&&!bubbles){
+      const controls=$("controls");
+      controls.scrollTop=controls.clientHeight<380?Math.max(0,$("inspector").getBoundingClientRect().top-controls.getBoundingClientRect().top+controls.scrollTop-40):0;
+    }
   }
   function visual(){
     if(code)return;
+    if(bubbles){drawChips(result);return;}
     const outline=$("outline"), scroll=outline.scrollTop;
     outline.replaceChildren();
     if(!result.roots.length)outline.append(element("p","从下方选一件物质，就可以开始搭建。"));
@@ -248,8 +261,8 @@
       check.type="checkbox";check.checked=marked.has(i);
       check.setAttribute("aria-label","加入组合 "+(i+1));
       check.onchange=()=>check.checked?marked.add(i):marked.delete(i);
-      const target=["移动","摆放","旋转","缩放"].includes(n.name)?n.args[0]:n;
-      const b=button((i+1)+"　"+(target.name||"组合"),()=>select(i));
+      const b=button((i+1)+"　"+G.describe(n),()=>select(i));
+      b.title=raw(n);
       b.setAttribute("aria-pressed",i===selected);
       b.append(element("small",result.parts.filter(p=>p.root===n.start).length+" 件"));
       entry.append(check,b);outline.append(entry);
@@ -257,38 +270,25 @@
     outline.scrollTop=scroll;
     inspector();
   }
-  function editable(n) {
-    return n.kind==="number"||n.kind==="call"&&Object.hasOwn(G.colors,n.name);
-  }
-  function collectFields(){
-    const found=[];
-    function collect(n,path,parent,label) {
-      if(editable(n)){
-        found.push({key:path,n,parent,label:label||"数值"});
-      } else if(n.args){
-        const names=G.materials.get(n.name)?.fields||G.ops.get(n.name)?.fields||result.defs.get(n.name)?.params;
-        n.args.forEach((a,i)=>collect(a,path+"."+i,n.name,names?.[i]||label));
-      }
-    }
-    for(const def of result.defs.values()){
-      if(def.name!=="main"&&editable(def.body))collect(def.body,def.name,null,def.name);
-    }
-    if(current())collect(current(),"main."+selected);
-    return found;
-  }
+  const editable=G.isLiteral;
   function inspector(){
     const panel=$("inspector"),node=current();
     panel.replaceChildren();
-    fields=collectFields();
+    fields=G.fieldsFor(result,selected);
     if(!node)return;
     const actions=row(button("源码",()=>reveal(node)),button("操作",()=>operations(node)),button("转 90°",()=>replace(move(node,0,0,0,90))),
       button("复制",()=>add("摆放("+raw(node)+", 0.5, 0, 0.5, 0)")),
       button("移除",()=>{marked.clear();replace(remove([node]),selected-1<0?0:selected-1);}));
     actions.classList.add("section");
-    panel.append(actions,element("code",raw(node)));
-    const edit=row(element("strong","参数"),element("small","勾选锁定随机"));
+    panel.append(actions);
+    const edit=row(element("strong",G.describe(node)+" · 参数"),element("small","勾选锁定随机"));
     edit.classList.add("section");panel.append(edit);
-    for(const f of fields)panel.append(field(f));
+    let section;
+    for(const f of fields){
+      if(section!==f.parent)panel.append(element("h4",f.parent==="引用参数"?"引用的变量 · 修改会影响所有引用处":f.parent||"数值","field-group"));
+      section=f.parent;
+      panel.append(field(f));
+    }
     const extra=row();
     if(!fields.length)panel.append(element("p","可在源码中指定尺寸，或添加空间操作。"));
     for(const [label,call,tail] of [["移动","摆放","0, 0, 0, 0"],["缩放","缩放","1"],["环绕","环绕","6, 2, 1"],["排开","一排","3, 1"]]){
@@ -374,41 +374,49 @@
     const el=element("div",undefined,"field");
     const title=element("span",label);title.title=(f.parent||"全局")+" · "+label;
     el.append(title);
-    if(n.kind==="call"){
+    if(n.kind==="call"||label==="颜色"||f.role==="颜色"){
       const palette=element("div",undefined,"colors");
       for(const [name,value] of Object.entries(G.colors)){
         const swatch=button("",()=>replace(cut(n,name)),"swatch");
         swatch.title=name;swatch.setAttribute("aria-label",name);
         swatch.style.background=value;
-        swatch.setAttribute("aria-pressed",name===n.name);
+        swatch.setAttribute("aria-pressed",name===(n.name??G.swatches[n.value]));
         palette.append(swatch);
       }
       el.append(palette);
     }else{
-      const range=element("input"),input=element("input");
-      const integer=/数|株|朝外/.test(label),angle=/转|倾|抬头/.test(label);
-      range.type="range";input.type="number";
-      range.min=Math.min(n.value,integer?1:angle?-180:/左右|前后|高度|底高|偏移|间距|高差/.test(label)?-10:0.01);
-      range.max=Math.max(n.value,angle?180:integer?48:10);
-      range.step=input.step=integer||angle?"1":"0.01";
-      range.value=input.value=n.value;
-      for(const i of [input,range])i.setAttribute("aria-label",label);
-      let original;
+      const scale=G.grid(f);
+      const range=element("input"),value=element("output");
+      range.type="range";
+      range.min=scale.min;range.max=scale.max;range.step=scale.step;
+      range.value=scale.snap(n.value);
+      range.setAttribute("aria-label",label);
+      const display=()=>{
+        value.textContent=range.value+scale.unit;
+        range.setAttribute("aria-valuetext",value.textContent);
+      };
+      display();
+      if(Math.abs(scale.value(+range.value)-n.value)>1e-7){
+        value.textContent="≈"+value.textContent;
+        value.title="源码值 "+n.value+"，移动后吸附到档位";
+      }
+      range.title=scale.min+" – "+scale.max+scale.unit+" · 每档 "+scale.step+scale.unit;
+      let original,last=range.value;
       range.oninput=()=>{
+        const text=G.patch((original||project).source,[[n,String(scale.value(+range.value))]]);
+        try{G.compile(text,project.seed);}catch(e){range.value=last;tell(e.message);return;}
         if(!original){original=snapshot();remember(original);}
-        input.value=range.value;
-        const text=G.patch(original.source,[[n,range.value]]);
-        try{G.compile(text,project.seed);}catch(e){tell(e.message);return;}
+        last=range.value;display();
         project.source=text;dirty=true;sync();render(false,false);
       };
       range.onchange=range.onblur=()=>{
-        if(original){original=null;saveDraft();render();}
+        if(!original)return;
+        const focused=document.activeElement===range;
+        const index=fields.indexOf(f);
+        original=null;saveDraft();render();
+        if(focused)$("inspector").querySelectorAll(".field")[index]?.querySelector("input[type=range]")?.focus({preventScroll:true});
       };
-      input.onchange=()=>{
-        if(Number.isFinite(input.valueAsNumber))replace(cut(n,String(input.valueAsNumber)));
-        else input.value=n.value;
-      };
-      el.append(range,input);
+      el.append(range,value);
     }
     const lock=element("input");
     lock.type="checkbox";lock.className="lock";lock.checked=locks.has(key);
@@ -441,7 +449,7 @@
         settings.append(line);fields.push({n,check,key});
         return;
       }
-      const names=G.materials.get(n.name)?.fields||G.ops.get(n.name)?.fields||result.defs.get(n.name)?.params;
+      const names=G.labels(n,result);
       n.args?.forEach((child,i)=>inspect(child,n.name,names?.[i]));
     }
     nodes.forEach(n=>inspect(n));
@@ -478,12 +486,14 @@
     if(!render())return;
     for(let attempt=0;attempt<12;attempt++){
       const edits=[];
-      for(const {key,n,label} of fields){
+      for(const f of G.fieldsFor(result,selected)){
+        const {key,n,label}=f;
         if(locks.has(key))continue;
         if(n.kind==="call")edits.push([n,G.swatches[Math.floor(Math.random()*G.swatches.length)]]);
         else if(!/左右|高度|前后|朝外|转角|厚|底高|偏移/.test(label)&&n.value){
           const value=n.value*(.78+Math.random()*.46);
-          edits.push([n,String(/数|株/.test(label)?Math.max(1,Math.round(value)):round(value))]);
+          const grid=G.grid(f);
+          edits.push([n,String(grid.value(grid.snap(value)))]);
         }
       }
       if(!edits.length){tell("选中含尺寸或颜色的部分，或解锁参数");return;}
@@ -510,7 +520,7 @@
     };
     viewer.events.drag=(delta,e)=>{
       if(!drag)drag={node:current(),before:snapshot()};
-      const step=e.altKey?.01:.1;
+      const step=.1;
       const x=round(Math.round(delta.x/step)*step),z=round(Math.round(delta.z/step)*step);
       viewer.set(result.parts.map(p=>p.root===drag.node.start?G.transform([p],G.shift(x,0,z))[0]:p),drag.node.start);
       drag.x=x;drag.z=z;
@@ -597,22 +607,41 @@
     }
     const img=element("img");img.alt="";img.src=icons.get(name);return img;
   }
-  const categories={"建材":["木板","柱","砖","玻璃","屋顶","窗","门","土"],"花木":["树","松树","花","灌木","石头"],"物件":["灯","苹果","球","绳","布"]};
+  const categories={"建材":["木板","柱","砖","玻璃","瓦片","窗","门","土"],"花木":["树","松树","花","灌木","石头"],"物件":["灯","苹果","球","绳","布"]};
   function shelf(name) {
     for(const b of $("categories").children)b.setAttribute("aria-pressed",b.textContent===name);
     $("shelf").replaceChildren();
     for(const key of categories[name]){
+      const args=G.materials.get(key).defaults.slice();
+      args[args.length-1]=G.swatches[args.at(-1)];
+      const material=key+"("+args.join(", ")+")";
       const b=button(key,()=>{
-        const args=G.materials.get(key).defaults.slice();
-        args[args.length-1]=G.swatches[args.at(-1)];
-        const x=result?.parts.length?round(result.box.max[0]+G.compile(key).box.size[0]/2+.35):0;
-        add("摆放("+key+"("+args.join(", ")+"), "+x+", 0, 0, 0)");
+        const x=result?.parts.length?Math.ceil((result.box.max[0]+G.compile(key).box.size[0]/2+.35)*10)/10:0;
+        add("摆放("+material+", "+x+", 0, 0, 0)");
       });
+      b.draggable=true;
+      b.ondragstart=e=>{
+        e.dataTransfer.setData("application/x-guest-expression",key);
+        e.dataTransfer.effectAllowed="copy";
+      };
       const img=thumbnail(key);
-      if(img)b.prepend(img);
+      if(img){img.draggable=false;b.prepend(img);}
       $("shelf").append(b);
     }
   }
+  $("scene").ondragover=e=>{
+    if(e.dataTransfer.types.includes("application/x-guest-expression"))e.preventDefault();
+  };
+  $("scene").ondrop=e=>{
+    e.preventDefault();
+    if(!viewer||!result||error)return;
+    const name=e.dataTransfer.getData("application/x-guest-expression");
+    if(!G.materials.has(name)&&!result.defs.has(name))return;
+    const value=drawChips.recipe(name);
+    if(!value)return;
+    const {x,z}=viewer.ground(e),snap=v=>Math.round(v*10)/10;
+    add("摆放("+value+", "+snap(x)+", 0, "+snap(z)+", 0)");
+  };
   function modal(title){
     $("heading").textContent=title;
     $("content").replaceChildren();
@@ -655,7 +684,7 @@
       try{
         const input=file.files[0];
         if(!input||input.size>256000)throw Error("文件过大");
-        const p=JSON.parse(await input.text());
+        const p=S.upgrade(JSON.parse(await input.text()));
         if(!S.valid(p))throw Error("需要 Guest v1 作品文件");
         G.compile(p.source,p.seed);
         open({name:p.name,source:p.source,seed:p.seed,version:1,id:S.id()});
@@ -699,11 +728,12 @@
   };
   $("guide").onclick=()=>{
     const content=modal("生成式手册");
-    content.append(element("p","从物质栏添加零件。点选零件后再拖动可移动，按 Alt 精细移动。滚轮或双指缩放，空白处拖动旋转，右键拖动平移。勾选结构里的多件物品可以组合成函数。"),
+    content.append(element("p","从物质栏添加零件。点选零件后再拖动可移动，拖动按 10 厘米吸附。滚轮或双指缩放，空白处拖动旋转，右键拖动平移。勾选结构里的多件物品可以组合成函数。"),
       element("h3","最小的作品"),
       element("code","花架(长度) = 木板(长度, 0.2, 1)\nmain = 上(花架(3), 一排(花, 6, 0.4))"),
       element("p","每行一个定义，支持中文括号、加减乘除和 // 注释。单行作品可以省略 main = 。长度单位是米，角度用度，原点在底部中心。左右 X、高度 Y、前后 Z，正值朝右、上、前。"),
-      element("p","排列内的序号从 0 开始。试试 一排(柱(0.3, 1+序号/4), 6, 0.5)。改种子只更新随机和选择函数。随机变化会改全局常量和选中项的尺寸、颜色，勾选可锁定。"),
+      element("p","搭建只显示选中项和它引用的变量。拖动滑块按整数厘米、百分比、件数或角度吸附。气泡可以点选，也可拖动名称替换参数。点定义名同步改名，点右边的值更换内容。精确小数可直接在代码中输入。"),
+      element("p","排列内的序号从 0 开始。试试 一排(柱(0.3, 1+序号/4), 6, 0.5)。改种子只更新随机和选择函数。随机变化会改选中项的尺寸、颜色和引用变量，勾选可锁定。"),
       element("p","上、下、左、右、前、后按边界对齐。组合只分组，固定让各件一起落地。试放仅预览垂直落地，不判断平衡或滚动。"),
       element("h3","物质与默认值"));
     for(const [name,m] of G.materials){
