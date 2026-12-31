@@ -4,6 +4,9 @@
   const G=GuestLang;
   const names=/^[\p{L}_][\p{L}\p{N}_]*$/u;
   const templates={
+    粘合:"$, 木板, 前面, 底面",对齐:"$, 木板, 底面",跨接:"$, 移动(柱, 3, 0, 0), 木板, 顶面, 顶面",
+    自动排列:"$, 窗, 2, 1",平铺:"$, 瓦片",合脊:"$, 1.25, 0.5",
+    围合:"$, 木板, 木板, 木板, 木板",取点:"$, 顶面",连板:"取点(柱, 顶面), 取点(移动(柱, 3, 1, 0), 顶面)",
     填充:"$, 木板(4, 0.1, 0.3, 蜜木), 0, 0",围框:"4, 2.5, 1",多边框:"7, 2",
     摆放:"$, 0, 0, 0, 0",移动:"$, 0, 0, 0",旋转:"$, 45, 0, 0",缩放:"$, 1",
     镜像:"$",固定:"$",组合:"$",锚定:"$",染色:"$, 海蓝",
@@ -15,6 +18,7 @@
     向上取整:"1",反正切:"1",最小:"1, 2",最大:"1, 2",序号:""
   };
   const dragType="application/x-guest-expression";
+  const common=["粘合","跨接","对齐","自动排列","填充","平铺","合脊","围合","摆放","缩放","一排","环绕","固定"];
   const $=id=>document.getElementById(id);
   function mount({button,element,modal,edit,tell,showCode}){
     let result,chosen,activeDef;
@@ -108,13 +112,10 @@
     }
     function recipe(name,target,def){
       if(def?.params.includes(name)||Object.hasOwn(G.colors,name))return name;
-      if(G.materials.has(name)){
-        const defaults=G.materials.get(name).defaults.slice();
-        defaults[defaults.length-1]=G.swatches[defaults.at(-1)];
-        return name+"("+defaults.join(", ")+")";
-      }
+      if(G.materials.has(name))return G.stockRecipe(name);
       if(Object.hasOwn(templates,name)){
-        const value=templates[name].replace("$",target?text(target):name==="填充"?"多边框(7, 2)":"木板");
+        const defaults={填充:"多边框(7, 2)",自动排列:"木板(4, 3, 0.15)",围合:"木板(3, 0.15, 3)",合脊:"一排(柱, 2, 4)"};
+        const value=templates[name].replace("$",target?text(target):defaults[name]||"木板");
         return value?name+"("+value+")":name;
       }
       const d=result.defs.get(name);
@@ -160,7 +161,7 @@
     function palette(){
       const tray=$("symbols");
       tray.replaceChildren();
-      const lists=[[...result.defs.keys()].filter(x=>x!=="main"),Object.keys(templates),[...G.materials.keys()],G.swatches];
+      const lists=[[...result.defs.keys()].filter(x=>x!=="main"),common,[...G.materials.keys()],G.swatches];
       for(const name of lists[$("kind").selectedIndex]){
         const b=chip(name,()=>{chosen=chosen===name?null:name;palette();},"symbol");
         b.setAttribute("aria-pressed",chosen===name);
@@ -168,7 +169,7 @@
         b.ondragstart=e=>{e.dataTransfer.setData(dragType,name);e.dataTransfer.effectAllowed="copy";};
         tray.append(b);
       }
-      $("chipHint").textContent=chosen?"已选「"+chosen+"」· 点目标气泡，或再次点名称取消":"点气泡选值，或把上方名称拖到参数上";
+      $("chipHint").textContent=chosen?"已选「"+chosen+"」· 点目标气泡":"悬停预览 · 点开编辑";
     }
     function picker(node,def,label){
       const content=modal(label||"更改表达式");
@@ -188,6 +189,10 @@
         for(const name of list)area.append(chip(name,()=>action(name)));
       }
       const replace=name=>insert(name,node,def);
+      if(Object.hasOwn(G.anchors,node.name)){
+        const positions=Object.keys(G.anchors).filter(k=>!["基准面","接触面"].includes(label)||G.anchors[k].filter(Boolean).length===1);
+        choices("连接位置",positions,name=>apply([[node,name]]));
+      }
       if(G.isColor(node)||/色|屋瓦/.test(label))choices("颜色",G.swatches,replace);
       choices("当前函数的参数",def.params,replace);
       choices("已声明的名称",[...result.defs.keys()].filter(x=>x!=="main"&&x!==def.name),replace);
@@ -202,81 +207,131 @@
         choices("换函数，保留实参",compatible,name=>apply([[{start:node.start,end:node.start+node.name.length},name]]));
       }
       if(!G.isColor(node)&&node.kind!=="number"){
-        choices("在外面加一层",Object.keys(templates).filter(k=>templates[k].includes("$")),replace);
+        choices("添加操作",common,replace);
         choices("换成物质",[...G.materials.keys()],replace);
       }
       content.append(button("跳到源码",()=>{$("dialog").close();showCode(node);}));
     }
-    function expression(parent,node,def,label,depth=0){
-      const emit=str=>parent.append(document.createTextNode(str));
-      if(node.kind==="group"){emit("(");expression(parent,node.args[0],def,label,depth+1);emit(")");return;}
-      if(node.kind==="op"){
-        if(node.args.length===1)emit(node.name);
-        else {expression(parent,node.args[0],def,label,depth+1);emit(" "+node.name+" ");}
-        expression(parent,node.args.at(-1),def,label,depth+1);return;
-      }
-      const cls=node.kind==="number"?"literal":G.isColor(node)?"tone":G.reserved(node.name)?"fun":"reference";
-      const b=chip(node.name||text(node),()=>chosen?insert(chosen,node,def):picker(node,def,label),cls);
+    const drawer=$("arguments");
+    let pinned=false,timer,active;
+    function close(){
+      clearTimeout(timer);
+      drawer.replaceChildren();drawer.hidden=true;pinned=false;
+      active?.classList.remove("inspecting");active=null;
+    }
+    function later(){
+      clearTimeout(timer);
+      if(!pinned)timer=setTimeout(close,300);
+    }
+    drawer.onpointerenter=()=>clearTimeout(timer);
+    drawer.onpointerleave=later;
+    document.addEventListener("keydown",e=>{
+      if(e.key==="Escape"&&!$("dialog").open)close();
+    });
+    function peek(button,show){
+      button.onpointerenter=e=>{
+        if(e.pointerType==="touch"||pinned)return;
+        clearTimeout(timer);timer=setTimeout(show,140);
+      };
+      button.onpointerleave=later;
+      button.onfocus=()=>{if(!pinned&&button.matches(":focus-visible"))show();};
+    }
+    function token(node,def,label,inside=false){
+      const name=node.kind==="call"?node.name:text(node);
+      const cls=node.kind!=="call"?"literal":G.isColor(node)?"tone":G.reserved(node.name)?"fun":"reference";
+      const expandable=node.kind==="call"&&node.args.length>0;
+      const inspect=()=>open(node,def,label,b);
+      const b=chip(name,()=>{
+        if(chosen){insert(chosen,node,def);return;}
+        if(!expandable){picker(node,def,label);return;}
+        pinned=true;inspect();
+      },cls);
       drop(b,node,def);
-      b.title=label+" · 点击更改";
-      parent.append(b);
-      if(!node.args?.length)return;
-      const nested=depth<3&&node.args.length>1&&["组合","固定"].includes(node.name);
-      const labels=G.labels(node,result);
-      emit("(");
-      node.args.forEach((child,i)=>{
-        const host=nested?element("div",undefined,"argline"):parent;
-        if(nested)parent.append(host);
-        expression(host,child,def,labels[i]||node.name,depth+1);
-        if(i<node.args.length-1)host.append(", ");
+      b.setAttribute("aria-label",label+" · "+name);
+      if(expandable&&!inside)peek(b,inspect);
+      if(expandable)b.setAttribute("aria-controls","arguments");
+      return b;
+    }
+    function open(node,def,label,b){
+      clearTimeout(timer);
+      drawer.replaceChildren();drawer.hidden=false;
+      if(active)active.classList.remove("inspecting");
+      active=b;
+      active.classList.add("inspecting");
+      const title=element("div",undefined,"row spread");
+      title.append(element("strong",node.name||label),button("×",close));
+      title.lastChild.setAttribute("aria-label","收起参数");
+      drawer.append(title);
+      const names=G.labels(node,result);
+      node.args.forEach((v,i)=>{
+        const key=names[i]&&names[i]!=="…"?names[i]:"第 "+(i+1)+" 项";
+        const line=element("div",undefined,"param");
+        line.append(element("span",key),token(v,def,key,true));
+        drawer.append(line);
       });
-      emit(")");
+      const more=element("div",undefined,"drawerActions");
+      more.append(button("替换",()=>picker(node,def,label)),button("源码",()=>{close();showCode(node);}));
+      if(G.removable.has(node.name)||G.detachable.has(node.name)||node.name==="固定"){
+        more.append(button("解除"+node.name,()=>apply([[node,G.unwrap(node,text)]])));
+      }
+      drawer.append(more);
+      drawer.scrollTop=0;
+    }
+    drawer.addEventListener("pointerdown",()=>pinned=true);
+    // Keep the tree readable. Argument values and arithmetic live in the
+    // inspector, while objects remain visible as drop targets.
+    function outline(line,node,def,level=0){
+      if(node.kind!=="call"){line.append(token(node,def,def.name));return;}
+      line.append(token(node,def,node.name));
+      if(level>=3||G.materials.has(node.name)||result.defs.has(node.name))return;
+      const names=G.labels(node,result);
+      node.args.forEach((a,i)=>{
+        if(a.kind!=="call"||G.isColor(a)||Object.hasOwn(G.anchors,a.name))return;
+        if(!["固定","组合","围合"].includes(node.name)&&
+          !["物","基准","板","框架","支架","材料","起件","终件"].includes(names[i]))return;
+        line.append(element("span"," › ","join"));
+        outline(line,a,def,level+1);
+      });
     }
     function render(next){
       result=next;
-      const host=$("expressions");
-      const scroll=host.scrollTop;
-      const opened=new Set([...host.querySelectorAll("details[open]")].map(x=>x.dataset.key));
-      if(activeDef)opened.add(activeDef);
+      close();
+      const host=$("expressions"),scroll=host.scrollTop;
       host.replaceChildren();
       palette();
-      for(const d of result.defs.values()){
-        const compact=G.isLiteral(d.body)||d.name==="main";
-        const container=element(compact?"div":"details",undefined,"formula");
-        const line=compact?container:element("summary");
+      const defs=[...result.defs.values()];
+      for(const d of defs){
+        const line=element("div",undefined,"formula");
         const name=chip(d.name,()=>d.name==="main"?showCode(d.body):rename(d),"binding");
         name.draggable=d.name!=="main";
         name.ondragstart=e=>e.dataTransfer.setData(dragType,d.name);
         line.append(name);
         if(d.params.length){
-          line.append("(");
-          d.params.forEach((p,i)=>{
-            if(i)line.append(", ");
-            line.append(chip(p,()=>rename(d,p),"local"));
-          });
-          line.append(")");
+          const params=button("ƒ",()=>{
+            close();pinned=true;drawer.hidden=false;
+            const header=element("div",undefined,"row spread");
+            header.append(element("strong",d.name+" 的参数"),button("×",close));
+            drawer.append(header);
+            for(const p of d.params)drawer.append(chip(p,()=>rename(d,p),"local"));
+          },"params");
+          params.setAttribute("aria-label",d.name+" 的参数");
+          line.append(params);
         }
-        line.append(" = ");
-        if(compact)expression(line,d.body,d,d.name);
-        else {
-          line.append(G.describe(d.body));
-          container.append(line);
-          container.dataset.key=d.name;
-          const show=()=>{
-            if(!container.open||container.children.length>1)return;
-            const body=element("div",undefined,"formulaBody");
-            expression(body,d.body,d,d.name);
-            container.append(body);
-          };
-          container.open=opened.has(d.name);
-          container.ontoggle=show;
-          show();
-        }
-        host.append(container);
+        line.append(element("span"," = ","join"));
+        if(d.name==="main"&&d.body.name==="组合"){
+          line.append(token(d.body,d,"组合"));
+          for(const child of d.body.args){
+            const branch=element("div",undefined,"argline");
+            outline(branch,child,d);line.append(branch);
+          }
+        }else outline(line,d.body,d);
+        host.append(line);
+        if(d.name===activeDef)line.classList.add("changed");
       }
       host.scrollTop=scroll;
       activeDef=null;
     }
+    render.close=close;
     $("kind").onchange=()=>{chosen=null;palette();};
     $("define").onclick=()=>define();
     $("append").onclick=()=>{

@@ -13,6 +13,7 @@
     sun.shadow.bias=-.00055;
     scene.add(sun,sun.target,new T.HemisphereLight("#fff9ec","#ffe3cd",1.87));
     const target=new T.Vector3();
+    let picked=null;
     let yaw,pitch,zoom,span,aspect=1,clear,pieces=[],parts=[],selected=null;
     let centerOffset=0,usable=1,grid;
     let pending=false;
@@ -20,6 +21,7 @@
       if(!pending)requestAnimationFrame(()=>{
         pending=false;
         renderer.render(scene,camera);
+        if(!island)G.guides(camera,pieces,selected,picked);
       });
       pending=true;
     }
@@ -184,7 +186,10 @@
     const release=e=>{
       if(!fingers.delete(e.pointerId))return;
       if(drag?.moving&&drag.move)events.end?.();
-      else if(drag&&!drag.moving&&e.type==="pointerup"&&!drag.pan)events.select?.(drag.part,drag.point);
+      else if(drag&&!drag.moving&&e.type==="pointerup"&&!drag.pan){
+        picked=drag.part;
+        events.select?.(drag.part,drag.point);paint();
+      }
       drag=null;
     };
     for(const name of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(name,release);

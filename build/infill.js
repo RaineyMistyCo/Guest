@@ -295,7 +295,13 @@
       }
     }
     order.forEach(({face},i)=>{
-      if(!region||region===i+1)parts.push(...boards(face,board,m,i+1,faces.length,charge,fail));
+      if(!region||region===i+1){
+        for(const piece of boards(face,board,m,i+1,faces.length,charge,fail)){
+          piece.infill.angle=angle;
+          piece.infill.stock=board.dims;
+          parts.push(piece);
+        }
+      }
       if(parts.length>1800)fail("填充的零件太多，请加宽木板");
     });
     return parts;

@@ -7,7 +7,7 @@ const base=path.join(__dirname,"..");
 const env={AbortController,console};
 env.window=env;
 vm.createContext(env);
-for (const script of ["build/language","build/compiler","build/infill","build/library","build/examples","build/editing","src/island"])
+for (const script of ["build/language","build/compiler","build/infill","build/spatial","build/library","build/examples","build/editing","src/island"])
   vm.runInContext(fs.readFileSync(path.join(base,script+".js"),"utf8"),env,{filename:script});
 const {compile,examples,land,store,patch,Diagnostic}=env.GuestLang;
 function near(a,b){assert(Math.abs(a-b)<1e-6,a+" != "+b);}
@@ -138,7 +138,7 @@ assert.equal(compile("门").parts.length,1);
 const old=store.upgrade({name:"旧屋",source:"main = 屋顶(4, 2)",seed:7});
 assert(compile(old.source).parts.some(p=>p.name==="瓦片"));
 assert.equal(store.upgrade(old).source,old.source);
-assert.equal(fieldsFor(cottage,0).map(x=>x.label).join(","),"屋瓦,宽度,进深,板宽");
+assert.equal(fieldsFor(cottage,0).map(x=>x.label).join(","),"屋瓦,宽度,进深,板宽,升高");
 for(const index of [1,2,3,4])assert(!fieldsFor(cottage,index).some(f=>f.parent==="引用参数"));
 assert.equal(describe(cottage.roots[3]),"摆放一排花（玫瑰）");
 assert.match(describe(cottage.roots[4]),/一排.*花.*雪白/);
@@ -148,12 +148,68 @@ const row=compile("次数=4\nf(n)=一排(花,n)\ng(x)=f(x)\nmain=组合(g(次数
 for(const index of [0,1]){
   const count=grid(fieldsFor(row,index)[0]);
   assert.equal(count.snap(3.7),4);
-  assert.equal(count.max,64);
+  assert.equal(count.max,32);
   assert.equal(count.step,1);
 }
 const tile=grid(fieldsFor(compile("瓦片(0.56, 0.12, 0.36)"),0)[1]);
-assert.equal(tile.min,1);
-assert.equal(tile.snap(.12),12);
+assert.equal(tile.min,5);
+assert.equal(tile.snap(.12),10);
+assert.equal(grid({label:"宽度",n:{value:4}}).step,25);
+assert.equal(grid({label:"大小",n:{value:1}}).step,10);
+for(const name of materials.keys())assert.equal(compile(env.GuestLang.stockRecipe(name)).parts.length,1);
+// A relationship retains its host and recomputes dimensions from the anchors.
+const {bounds}=env.GuestLang;
+const boxOf=part=>bounds([part]);
+for(const depth of [2,3.5,6]){
+  const step=compile("粘合(木板(4,.2,"+depth+"),木板(1,.15,.5),前面,底面)").parts;
+  near(boxOf(step[1]).min[2],depth/2);
+  near(boxOf(step[1]).min[1],0);
+  near(boxOf(step[1]).center[0],0);
+  assert.equal(step[1].joint,step[0].joint);
+}
+const endJoint=compile("粘合(旋转(木板,90),木板,右端)").parts;
+near(boxOf(endJoint[0]).min[2],boxOf(endJoint[1]).max[2]);
+const elbow=compile("粘合(木板,木板,底面,右端,右端)").parts;
+near(boxOf(elbow[1]).max[0],1);near(boxOf(elbow[1]).max[1],0);
+near(boxOf(elbow[1]).size[1],2);
+const aligned=compile("对齐(木板,移动(柱,3,5,0),底面)").parts;
+near(boxOf(aligned[1]).min[1],0);near(boxOf(aligned[1]).center[0],3);
+const strut=compile("跨接(柱,移动(柱,3,4,0),木板)").parts.at(-1);
+near(strut.dims[0],5);near(strut.m[0],.6);near(strut.m[4],.8);
+const solo=compile("连板(取点(柱,顶面),取点(移动(柱,3,4,0),顶面))").parts;
+assert.equal(solo.length,1);near(solo[0].dims[0],5);
+const wall="填充(围框(5,3),木板(3,.1,.25),45)";
+for(const angle of [0,90]){
+  const installed=compile("自动排列(粘合(旋转("+wall+","+angle+"),门,前面,底面),窗,2,1)");
+  const windows=installed.parts.filter(p=>p.name==="窗");
+  assert.equal(windows.length,2);
+  const axis=angle?2:0;
+  near(windows[0].m[axis*4+3],-windows[1].m[axis*4+3]);
+  assert(Math.abs(windows[0].m[axis*4+3])>1);
+  near(boxOf(windows[0]).min[1],1);
+  near(area(inserts(installed)),area(inserts(compile(wall)))-1.02*1.86-2*.92*1.05);
+}
+const ridge=compile("合脊(一排(柱,2,4),1.5,0)");
+assert.equal(ridge.parts.length,4);
+for(const p of ridge.parts.slice(2))near(p.dims[0],2.5);
+const tiled=compile("平铺(旋转(木板(2,.1,1),0,0,30),瓦片(.5,.1,.25))");
+assert.equal(tiled.parts.length,17);
+near(tiled.parts.at(-1).m[4],.5);
+const panels="合脊(一排(木板(.15,2,3),2,4),1.25)";
+const before=compile("平铺(旋转("+panels+",35),瓦片)").parts;
+const after=compile("旋转(平铺("+panels+",瓦片),35)").parts;
+assert.equal(before.length,after.length);
+before.forEach((p,i)=>p.m.forEach((v,j)=>near(v,after[i].m[j])));
+assert(cottage.parts.filter(p=>p.slope).length===2);
+assert(!/反正切|平方根|0\.59|1\.68|2\.68/.test(examples["杏子小屋"]));
+assert(compile(examples["杏子小屋"].replace("宽度 = 4.5","宽度 = 5.25")).parts.length>cottage.parts.length);
+bad("跨接(柱,柱)",/太近/);
+bad("粘合(木板,木板,居中)",/面/);
+bad("自动排列("+wall+",窗,10,1)",/放不下/);
+bad("自动排列("+wall+",窗,1,4)",/高度/);
+bad("平铺(球,瓦片)",/板面/);
+bad("平铺(木板(4,1,4),砖(.01,.1,.01))",/太多/);
+bad("合脊(木板,0)",/升高/);
 const angle=grid({label:"转角",n:{value:0}});
 assert.equal(angle.snap(400),180);
 assert.equal(angle.snap(-47),-45);

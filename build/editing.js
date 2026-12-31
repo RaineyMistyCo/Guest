@@ -4,6 +4,53 @@
   const G=GuestLang;
   const isColor=n=>n.kind==="call"&&Object.hasOwn(G.colors,n.name);
   const isLiteral=n=>n.kind==="number"||isColor(n);
+  function paints({label,parent}){
+    if(/瓦/.test(label)||parent==="瓦片")return ["赤陶","松绿","海蓝","石灰","胡桃"];
+    if(/树|灌木|土/.test(parent))return ["青草","鼠尾草","松绿"];
+    if(parent==="花")return ["蜂蜜","玫瑰","雪白","丁香","赤陶"];
+    if(parent==="木板"||parent==="柱")return ["蜜木","胡桃","奶油","鼠尾草","雪白"];
+    if(parent==="砖"||parent==="石头")return ["赤陶","奶油","胡桃","石灰"];
+    return ["蜜木","奶油","松绿","海蓝","赤陶","胡桃"];
+  }
+  // Only expose design choices that belong to the active relation. The
+  // component recipes remain intact and editable in the source view.
+  function controlsFor(result,selected){
+    const fields=fieldsFor(result,selected);
+    let node=result.roots[selected];
+    if(!node)return [];
+    const parts=result.parts.filter(p=>p.root===node.start);
+    // Keep the starter cottage's window bays, roof pitch and timber proportions
+    // within the range designed for this recipe. Hand-written values stay exact.
+    if(node.name==="小屋"&&parts.some(p=>p.slope)&&parts.some(p=>p.edge!==undefined)){
+      const sizes={宽度:[400,550,25],进深:[300,450,25],升高:[125,175,25],板宽:[25,45,5]};
+      for(const f of fields)if(Object.hasOwn(sizes,f.label))f.limits=sizes[f.label];
+    }
+    while(["摆放","移动","旋转","缩放"].includes(node.name))node=node.args[0];
+    if(node.name==="自动排列"){
+      if(node.args[1].name==="窗")for(const f of fields){
+        if(f.label==="离地高度")f.limits=[50,150,25];
+        if(f.label==="数量")f.windowCount=Math.min(4,parts.findLast(p=>p.name==="窗")?.capacity||4);
+      }
+      return fields.filter(f=>(["数量","离地高度"].includes(f.role||f.label)&&
+        (node.args.slice(2).includes(f.n)||f.parent==="引用参数"))||
+        (["摆放","移动","旋转","缩放"].includes(f.parent)&&f.n.start>node.end));
+    }
+    return fields.filter(f=>{
+      if(["窗","门"].includes(f.parent))return f.label==="颜色";
+      if(["瓦片","砖"].includes(f.parent))return f.label==="颜色";
+      if(["多边框","围框"].includes(f.parent)&&f.label==="梁厚")return false;
+      if(f.role==="区域"&&f.regionCount===1)return false;
+      if(f.parent==="合脊"&&f.label==="出檐")return false;
+      return true;
+    });
+  }
+  const removable=new Set(["摆放","移动","缩放","旋转","镜像","锚定","染色","一排","阵列","散布","环绕","沿线","弯曲","裁切","开孔","合脊","平铺","填充"]);
+  const detachable=new Set(["粘合","对齐","自动排列","跨接","前","后","左","右","上","下","种植","上四角","下四角"]);
+  function unwrap(n,raw){
+    if(detachable.has(n.name))return "组合("+raw(n.args[0])+", "+raw(n.args[1])+")";
+    if(n.name==="固定")return "组合("+n.args.map(raw).join(", ")+")";
+    if(removable.has(n.name))return raw(n.args[0]);
+  }
   function fillCall(node,result){
     let found;
     const seen=new Set();
@@ -31,6 +78,8 @@
     const child=n.args[0];
     if(!child)return n.name;
     if(n.name==="填充")return describe(n.args[1])+"填充 · "+describe(child);
+    if(n.name==="平铺")return "平铺"+describe(n.args[1]);
+    if(detachable.has(n.name))return describe(child)+" · "+n.name+describe(n.args[1]);
     if(n.name==="摆放")return "摆放"+describe(child);
     if(["移动","缩放","旋转","镜像","锚定","染色"].includes(n.name))return describe(child);
     if(["一排","环绕","散布","沿线","阵列"].includes(n.name)){
@@ -97,24 +146,40 @@
 
   // All sliders operate in integer display units. Converting to source units
   // happens only on a user edit, so code-only precision survives a tab switch.
-  function grid({label,role,n,parent,regionCount}){
+  function grid({label,role,n,parent,regionCount,limits,windowCount}){
     const hint=label+" "+(role||"");
     const spec=(min,max,step,factor,unit)=>({
       min,max,step,factor,unit,
       snap:value=>Math.min(max,Math.max(min,min+step*Math.round((value*factor-min)/step))),
       value:tick=>Number((tick/factor).toFixed(4))
     });
+    if(limits)return spec(...limits,100," cm");
+    if(windowCount)return spec(1,windowCount,1,1," 扇");
     if(/朝外/.test(hint))return spec(0,1,1,1,"");
-    if(/边数/.test(hint))return spec(3,64,1,1," 边");
+    if(/边数/.test(hint))return spec(3,12,1,1," 边");
     if(/区域/.test(hint))return spec(0,regionCount||64,1,1,"");
-    if(/起拱/.test(hint))return spec(0,600,5,100," cm");
+    if(/离地高度/.test(hint))return spec(0,300,25,100," cm");
+    if(/起拱|出檐|底高|内缩/.test(hint))return spec(0,300,25,100," cm");
+    if(/升高/.test(hint))return spec(75,225,25,100," cm");
     if(/转角|左右转|抬头|侧倾|角度/.test(hint))return spec(-180,180,15,1,"°");
-    if(/数量|株数|行数|列数|个数|件数/.test(hint))return spec(1,64,1,1," 件");
-    if(/倍率|大小/.test(hint)||parent==="缩放")return spec(10,300,5,100,"%");
-    if(/左右|前后|横偏移|横距|纵距|高差|偏移|间距|行距|列距/.test(hint)||["摆放","移动"].includes(parent)||role==="高度")return spec(-1000,1000,5,100," cm");
-    if(/厚|粗细|褶深|直径/.test(hint)||["瓦片","玻璃","砖"].includes(parent)||parent==="木板"&&label==="高")return spec(1,300,1,100," cm");
-    if(/底高|内缩|拱高/.test(hint))return spec(0,300,5,100," cm");
-    return spec(n.value<0?-1000:5,1200,5,100," cm");
+    if(parent==="自动排列"&&label==="数量")return spec(1,6,1,1," 件");
+    if(/数量|株数|行数|列数|个数|件数/.test(hint))return spec(1,32,1,1," 件");
+    if(/倍率|大小/.test(hint)||parent==="缩放")return spec(50,180,10,100,"%");
+    if(/左右|前后|横偏移|横距|纵距|高差|偏移|间距|行距|列距/.test(hint)||["摆放","移动"].includes(parent)||role==="高度")return spec(-1000,1000,25,100," cm");
+    if(/板宽/.test(hint))return spec(20,50,5,100," cm");
+    if(/厚|粗细|褶深|直径/.test(hint)||["瓦片","玻璃","砖"].includes(parent)||parent==="木板"&&label==="高")return spec(5,300,5,100," cm");
+    if(/拱高/.test(hint))return spec(0,300,5,100," cm");
+    return spec(n.value<0?-1000:25,1200,25,100," cm");
+  }
+  function stockRecipe(name){
+    const {fields,defaults}=G.materials.get(name);
+    const values=defaults.map((value,i)=>{
+      if(i===fields.length-1)return G.swatches[value];
+      if(name==="门"&&i===1)return 2;
+      const scale=grid({label:fields[i],parent:name,n:{value}});
+      return scale.value(scale.snap(value));
+    });
+    return name+"("+values.join(", ")+")";
   }
 
   // Insert the separator at the end of the previous argument, before any
@@ -169,5 +234,5 @@
       return lines;
     },[]).join("\n");
   }
-  Object.assign(G,{fieldsFor,grid,describe,labels,isColor,isLiteral,appendCall,format,fillCall});
+  Object.assign(G,{fieldsFor,controlsFor,paints,grid,describe,labels,isColor,isLiteral,appendCall,format,fillCall,removable,detachable,unwrap,stockRecipe});
 })();

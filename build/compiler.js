@@ -41,6 +41,23 @@
   op("围框","宽 高 起拱 梁厚 颜色",2);
   op("多边框","边数 半径 梁厚 颜色",2);
   op("填充","框架 板 铺设角度 区域 门窗",2);
+  const anchors={
+    居中:[0,0,0],左端:[-1,0,0],右端:[1,0,0],顶面:[0,1,0],底面:[0,-1,0],前面:[0,0,1],后面:[0,0,-1],
+    左上角:[-1,1,0],右上角:[1,1,0],左下角:[-1,-1,0],右下角:[1,-1,0],
+    左前上角:[-1,1,1],右前上角:[1,1,1],左后上角:[-1,1,-1],右后上角:[1,1,-1],
+    左前下角:[-1,-1,1],右前下角:[1,-1,1],左后下角:[-1,-1,-1],右后下角:[1,-1,-1],
+    前上沿:[0,1,1],后上沿:[0,1,-1],前下沿:[0,-1,1],后下沿:[0,-1,-1]
+  };
+  for(const k of Object.keys(anchors))ops.set(k,{fields:[],min:0,max:0});
+  op("粘合","基准 物 基准面 对齐方式 接触面",2);
+  op("对齐","基准 物 对齐方式",3);
+  op("取点","基准 位置",2);
+  op("连板","起点 终点 板",2);
+  op("跨接","起件 终件 板 起始位置 终止位置",2);
+  op("自动排列","基准 物 数量 离地高度",3);
+  op("平铺","基准 材料",2);
+  op("合脊","支架 升高 出檐 板",2);
+  op("围合","地板 前墙 右墙 后墙 左墙");
   op("一排","物 数量 间距",2); op("环绕","物 数量 半径 朝外",3);
   op("阵列","物 列数 行数 列距 行距",3); op("散布","物 数量 宽 深");
   op("上四角","基准 物 内缩",2); op("下四角","基准 物 内缩",2);
@@ -166,6 +183,7 @@
         return Array.isArray(value)?copyJoints(value):value;
       }
       if(imports.has(name))return copyJoints(imports.get(name));
+      if(Object.hasOwn(anchors,name))return {anchorName:name};
       if(Object.hasOwn(colors,name))return swatches.indexOf(name);
       if(defs.has(name)){
         const d=defs.get(name);
@@ -227,12 +245,20 @@
         }
         return result;
       }
+      const charge=steps=>{
+        if((fillWork+=steps)>400000)error("填充计算太多，请减少框架或分格");
+      };
+      if(G.spatial?.has(name)){
+        const params=args.map(a=>run(a));
+        const values=G.relate(name,params,error,charge);
+        if(!Array.isArray(values))return values;
+        const joint=++group;
+        return values.map(p=>({...p,joint,source:node.start}));
+      }
       const parts=obj(0);
       if(name==="填充"){
         const stock=obj(1),angle=num(2,0),region=num(3,0),fixtures=args[4]?obj(4):[];
-        const filled=G.infill(parts,stock,angle,region,fixtures,error,steps=>{
-          if((fillWork+=steps)>400000)error("填充计算太多，请减少框架或分格");
-        });
+        const filled=G.infill(parts,stock,angle,region,fixtures,error,charge);
         const joint=++group;
         return filled.map(p=>({...p,joint,source:node.start}));
       }
@@ -316,5 +342,5 @@
       fail(body.start,"超出工作区，请检查缩放与位移");
     return {source,seed,defs,body,roots,parts,box,weight};
   }
-  Object.assign(G,{compile,colors,swatches,materials,ops,bounds,transform,shift,rotation,multiply,scale,reserved});
+  Object.assign(G,{compile,colors,swatches,materials,ops,bounds,transform,shift,rotation,multiply,scale,reserved,anchors});
 })();

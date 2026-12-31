@@ -30,6 +30,12 @@
     console.warn(e);
   }
   const source=$("source");
+  function fullSource(){
+    $("folded").hidden=true;$("text").hidden=false;
+    $("folded").replaceChildren();
+    $("fold").textContent="折叠函数";
+    $("fold").setAttribute("aria-pressed","false");
+  }
   const incoming=S.incoming();
   let project=S.read("draft",null);
   if(!S.valid(project))project=S.example("杏子小屋");
@@ -142,7 +148,7 @@
     return true;
   }
   function sync(){
-    if(source.value!==project.source)source.value=project.source;
+    if(source.value!==project.source){fullSource();source.value=project.source;}
     $("title").value=project.name;
     lines();
   }
@@ -167,6 +173,8 @@
   }
   function tab(active,showChips=false){
     if(preview)render();
+    drawChips.close();
+    if(!active)fullSource();
     code=active;bubbles=showChips;
     $("editor").hidden=!code;
     $("formulas").hidden=!bubbles;
@@ -178,6 +186,7 @@
     else if(!error)visual();
   }
   function reveal(node){
+    fullSource();
     tab(true);
     source.focus();
     const start=node?.start??error?.at??0;
@@ -190,6 +199,43 @@
   $("visual").onclick=()=>{if(render())tab(false);else reveal();};
   $("code").onclick=()=>tab(true);
   $("chips").onclick=()=>{if(render())tab(false,true);else reveal();};
+  $("fold").onclick=()=>{
+    if(!$("folded").hidden){fullSource();return;}
+    if(!render()){reveal();return;}
+    $("text").hidden=true;$("folded").hidden=false;
+    $("fold").textContent="展开源码";
+    $("fold").setAttribute("aria-pressed","true");
+    // Preserve every gap (including comments) between editable definitions.
+    // Hidden definitions never become placeholder text in the actual source.
+    const segments=[];
+    let at=0;
+    for(const d of result.defs.values()){
+      const box=element("details"),summary=element("summary");
+      const input=element("textarea");
+      input.setAttribute("aria-label","编辑定义 "+d.name);
+      input.value=project.source.slice(d.start,d.end);input.spellcheck=false;
+      input.rows=Math.min(12,input.value.split("\n").length+1);
+      const title=()=>{
+        const first=input.value.split(/[=＝\n]/)[0].trim();
+        summary.textContent=first.slice(0,40)+(input.value.length>first.length?"  …":"");
+      };
+      title();
+      segments.push(project.source.slice(at,d.start),input);
+      at=d.end;
+      input.oninput=()=>{
+        const next=segments.map(v=>typeof v==="string"?v:v.value).join("");
+        if(next.length>32000){tell("源码限 32,000 字");fullSource();return;}
+        title();
+        source.value=next;
+        source.oninput();
+      };
+      box.append(summary,input);box.open=d.name==="main";
+      $("folded").append(box);
+    }
+    segments.push(project.source.slice(at));
+    $("suggestions").replaceChildren();
+    $("cursor").textContent="展开任意定义即可编辑 · 输入后自动编译";
+  };
   $("format").onclick=()=>{
     if(!render()){reveal();return;}
     const text=G.format(project.source);
@@ -251,7 +297,11 @@
   function move(node,x,y,z,angle=0){
     const offset=[x,y,z,angle].map(round);
     if(node.name==="摆放"&&node.args.length===5&&node.args.slice(1).every(a=>a.kind==="number")){
-      return G.patch(project.source,node.args.slice(1).map((a,i)=>[a,String(round(a.value+offset[i]))]));
+      return G.patch(project.source,node.args.slice(1).flatMap((a,i)=>{
+        if(!offset[i])return [];
+        const step=i===3?15:.25;
+        return [[a,String(Math.round((a.value+offset[i])/step)*step)]];
+      }));
     }
     return cut(node,"摆放("+raw(node)+", "+offset.join(", ")+")");
   }
@@ -294,16 +344,33 @@
   function inspector(){
     const panel=$("inspector"),node=current();
     panel.replaceChildren();
-    fields=G.fieldsFor(result,selected);
+    $("fill").hidden=!node;
+    fields=G.controlsFor(result,selected);
     if(!node)return;
-    const actions=row(button("源码",()=>reveal(node)),button("操作",()=>operations(node)),button("转 90°",()=>replace(move(node,0,0,0,90))),
-      button("复制",()=>add("摆放("+raw(node)+", 0.5, 0, 0.5, 0)")),
+    const actions=row(button("连接",()=>relations(node),"connect"),button("操作",()=>operations(node)),button("源码",()=>reveal(node)),
       button("移除",()=>{marked.clear();replace(remove([node]),selected-1<0?0:selected-1);}));
     actions.classList.add("section");
     panel.append(actions);
-    const edit=row(element("strong",G.describe(node)+" · 参数"),element("small","勾选锁定随机"));
-    edit.classList.add("section");panel.append(edit);
+    const wrappers=element("div",undefined,"wrappers");
+    for(let n=node;n?.args?.length&&(G.removable.has(n.name)||G.detachable.has(n.name)||n.name==="固定");n=n.args[0]){
+      const name=n.name;
+      const label=(G.detachable.has(name)||name==="固定"?"解除":"移除")+name;
+      const undoOp=button(name+" ×",()=>{
+        let text=G.unwrap(n,raw);
+        if((G.detachable.has(name)||name==="固定")&&n===node&&result.body!==node)
+          text=text.slice(3,-1);
+        if(replace(cut(n,text),selected,{fit:true})){locks.clear();marked.clear();visual();}
+      });
+      undoOp.title=label+"，保留物件";undoOp.setAttribute("aria-label",label);
+      wrappers.append(undoOp);
+      if(G.detachable.has(name)||name==="固定"&&n.args.length>1)break;
+    }
+    if(wrappers.childElementCount)panel.append(wrappers);
     const boards=result.parts.filter(p=>p.root===node.start&&p.infill);
+    const shell=result.parts.some(p=>p.root===node.start&&p.edge!==undefined);
+    const wall=boards.length>0&&!shell;
+    $("fill").hidden=!!boards.length&&!boards.some(p=>p.infill.count>1);
+    if(shell||wall)actions.querySelector(".connect").hidden=true;
     if(boards.length){
       const info=row(element("small","自动裁切 · "+boards.length+" 块板"));
       const call=G.fillCall(node,result);
@@ -312,16 +379,22 @@
     }
     let section;
     for(const f of fields){
-      if(section!==f.parent)panel.append(element("h4",f.parent==="引用参数"?"引用的变量 · 修改会影响所有引用处":f.parent||"数值","field-group"));
+      if(section!==f.parent){
+        const title=element("h4",f.parent==="引用参数"?G.describe(node):f.parent||"数值","field-group");
+        if(f.parent==="引用参数")title.title="修改共用变量会更新所有引用处";
+        panel.append(title);
+      }
       section=f.parent;
       panel.append(field(f));
     }
     const extra=row();
-    if(!fields.length)panel.append(element("p","可在源码中指定尺寸，或添加空间操作。"));
+    if(!fields.length)panel.append(element("p","可在场景中拖动位置。"));
     for(const [label,call,tail] of [["移动","摆放","0, 0, 0, 0"],["缩放","缩放","1"],["环绕","环绕","6, 2, 1"],["排开","一排","3, 1"]]){
-      extra.append(button(label,()=>replace(cut(node,call+"("+raw(node)+", "+tail+")"),selected,{fit:true})));
+      if(!node.args?.length||!wrappers.querySelector('[aria-label="移除'+call+'"]'))
+        extra.append(button(label,()=>replace(cut(node,call+"("+raw(node)+", "+tail+")"),selected,{fit:true})));
     }
-    extra.classList.add("group");panel.append(extra);
+    extra.classList.add("group");
+    if(!shell&&!wall)panel.append(extra);
   }
 
   // The temporary model never writes to the draft or the island. Confirmation
@@ -414,6 +487,139 @@
     update();
     $("controls").scrollTop=panel.offsetTop-panel.parentElement.offsetTop;
   };
+  function relations(node){
+    const content=modal("空间关系");
+    const choices=element("div",undefined,"choices");
+    const settings=element("div",undefined,"settings");
+    const report=element("p");report.role="status";
+    const submit=button("应用",()=>{
+      if(!candidate)return;
+      $("dialog").close();
+      marked.clear();locks.clear();
+      replace(candidate.text,candidate.index,{fit:true});
+    },"accent");
+    const pieces=n=>result.parts.filter(p=>p.root===n.start);
+    const children=pieces(node),single=children.length===1?children[0].name:null;
+    const windowPiece=single==="窗",door=single==="门";
+    const others=result.roots.map((r,i)=>[String(i),(i+1)+"　"+G.describe(r)]).filter(([i])=>{
+      if(+i===selected)return false;
+      if(!windowPiece&&!door)return true;
+      const target=pieces(result.roots[i]);
+      return target.some(p=>p.infill)||target.length===1&&["木板","砖"].includes(target[0].name);
+    });
+    let candidate,recipe;
+    let quantity;
+    const check=()=>{
+      candidate=null;
+      try{
+        const {call,used=[selected]}=recipe();
+        if(new Set(used).size!==used.length)throw Error("请为每一面选择不同的物件");
+        const keep=result.roots.filter((_,i)=>i===used[0]||!used.includes(i));
+        const index=keep.indexOf(result.roots[used[0]]);
+        const text=used.length===1?cut(node,call):cut(result.body,"组合(\n  "+keep.map((p,i)=>index===i?call:raw(p)).join(",\n  ")+"\n)");
+        const model=G.compile(text,project.seed);
+        if(quantity){
+          const last=model.parts.findLast(p=>p.root===model.roots[index].start&&p.name==="窗");
+          quantity.max=Math.min(4,last?.capacity||4);
+        }
+        candidate={text,index};
+        report.textContent="";
+      }catch(e){report.textContent=e.message;}
+      report.className=candidate?"":"error";
+      submit.disabled=!candidate;
+    };
+    function dropdown(title,options,initial){
+      const s=element("select");s.setAttribute("aria-label",title);
+      for(const opt of options){
+        const [value,text]=Array.isArray(opt)?opt:[opt,opt];
+        s.append(new Option(text,value));
+      }
+      if(initial!==undefined)s.value=initial;
+      s.onchange=check;
+      settings.append(row(element("span",title),s));
+      return ()=>s.value;
+    }
+    function scale(title,min,max,step,value,unit=" cm"){
+      const s=element("input"),output=element("output");
+      s.type="range";Object.assign(s,{min,max,step,value});
+      s.setAttribute("aria-label",title);
+      if(windowPiece&&title==="数量")quantity=s;
+      const sync=()=>output.textContent=s.value+unit;
+      s.oninput=()=>{sync();check();};sync();
+      settings.append(row(element("span",title),s,output));
+      return ()=>unit===" cm"?+s.value/100:+s.value;
+    }
+    const item=node.name==="摆放"&&(!node.args[4]||node.args[4].value===0)?raw(node.args[0]):raw(node);
+    function show(mode){
+      for(const b of choices.children)b.setAttribute("aria-pressed",b.textContent===mode);
+      settings.replaceChildren();
+      if(mode==="合脊"){
+        const rise=scale("升高",75,225,25,125);
+        recipe=()=>({call:"合脊("+raw(node)+", "+rise()+")"});
+      }else if(mode==="平铺"){
+        const pick=dropdown("材料",["瓦片","木板","砖"]);
+        recipe=()=>({call:"平铺("+raw(node)+", "+pick()+")"});
+      }else if(mode==="围合"){
+        const walls=["前墙","右墙","后墙","左墙"].map((label,i)=>dropdown(label,others,others[i][0]));
+        recipe=()=>{
+          const used=[selected,...walls.map(read=>+read())];
+          return {call:"围合("+used.map(i=>raw(result.roots[i])).join(", ")+")",used};
+        };
+      }else{
+        const base=others.length===1?()=>others[0][0]:dropdown(mode==="跨接"?"起件":"贴到",others);
+        if(others.length===1)settings.append(element("small","连接到 "+G.describe(result.roots[+base()])));
+        let args;
+        if(mode==="粘合"){
+          const presets=[["顶面","叠在上面"],["前面","贴在正面"],["前面, 底面","前沿台阶"],
+            ["右端","首尾相接"],["底面, 右端, 右端","末端垂直"]];
+          const how=door?()=>"前面, 底面":dropdown("接法",presets);
+          args=()=>[how()];
+        }else if(mode==="对齐"){
+          const align=dropdown("对齐",["底面","顶面","左端","右端","居中"]);args=()=>[align()];
+        }else if(mode==="跨接"){
+          const how=dropdown("连接两端",[["顶面, 顶面","顶部之间"],["右端, 左端","首尾之间"],["居中, 居中","中心之间"]]);
+          args=()=>["木板",how()];
+        }else{
+          const count=scale("数量",1,windowPiece?4:6,1,2,windowPiece?" 扇":" 件");
+          const height=scale("离地高度",windowPiece?50:0,windowPiece?150:300,25,100);
+          args=()=>[count(),height()];
+        }
+        recipe=()=>{
+          const i=+base(),target=raw(result.roots[i]);
+          const child=["粘合","自动排列"].includes(mode)?item:raw(node);
+          return {call:mode+"("+[target,child,...args()].join(", ")+")",used:[i,selected]};
+        };
+      }
+      check();
+    }
+    const modes=[];
+    if(others.length){
+      if(windowPiece)modes.push("自动排列");
+      else if(door)modes.push("粘合");
+      else{
+        modes.push("粘合","对齐");
+        if(["木板","柱","砖"].includes(single))modes.push("跨接");
+        else modes.push("自动排列");
+      }
+    }
+    if(children.some(p=>p.slope)||["木板","砖","土","玻璃"].includes(single))modes.push("平铺");
+    if(single==="木板"||children.length>1&&children.every(p=>p.edge!==undefined||["木板","柱","砖"].includes(p.name)))modes.push("合脊");
+    if(others.length>=4&&single==="木板")modes.push("围合");
+    for(const mode of modes){
+      const b=button(mode,()=>show(mode));choices.append(b);
+    }
+    if(!modes.length){
+      content.append(element("p",windowPiece||door?"先添加一面墙或一块木板。":"再添加一件物品，就可以连接了。"));
+      return;
+    }
+    if(modes.length===1)$("heading").textContent=windowPiece?"自动排窗":door?"安装门":modes[0];
+    else content.append(choices);
+    content.append(settings,report,submit);
+    show(modes[0]);
+    if(windowPiece&&quantity&&!candidate){
+      quantity.value=1;quantity.oninput();
+    }
+  }
   function operations(node){
     const content=modal("零件操作");
     const choices=()=>{
@@ -425,13 +631,16 @@
       if(replace(text,index,{fit:true})){marked.clear();locks.clear();visual();}
     };
     const wrap=(name,args="")=>commit(cut(node,name+"("+raw(node)+args+")"));
+    choices().append(button("转 90°",()=>commit(move(node,0,0,0,90))),button("复制",()=>{
+      $("dialog").close();add("摆放("+raw(node)+", 0.5, 0, 0.5, 0)");
+    }));
     if(result.roots.length>1){
       content.append(element("h3","把选中件贴到另一件上"));
       const target=element("select");
       target.setAttribute("aria-label","选择基准件");
       result.roots.forEach((n,i)=>{
         if(i===selected)return;
-        const option=element("option",(i+1)+"　"+raw(n).slice(0,32));
+        const option=element("option",(i+1)+"　"+G.describe(n));
         option.value=i;
         target.append(option);
       });
@@ -450,8 +659,10 @@
         commit(cut(result.body,"组合(\n  "+text+"\n)"),rest.indexOf(peer));
       }));
     }
-    content.append(element("h3","变化和排列"));
+    const advanced=element("details");
+    advanced.append(element("summary","更多操作"));
     const ops=choices();
+    advanced.append(ops);
     for(const [label,name,args] of [
       ["定位","摆放",", 0, 0, 0, 0"],["三轴旋转","旋转",", 0, 0, 0"],["缩放","缩放",", 1"],
       ["镜像","镜像",""],["锚定","锚定",""],["染色","染色",", 松绿"],
@@ -467,6 +678,7 @@
         board.append(button(name,()=>commit(cut(piece,name+"("+raw(piece)+", "+args+")"))));
       }
     }
+    content.append(advanced);
     const def=result.defs.get(node.name);
     if(def){
       content.append(element("h3","只改这一份"));
@@ -494,7 +706,9 @@
     el.append(title);
     if(n.kind==="call"||label==="颜色"||f.role==="颜色"){
       const palette=element("div",undefined,"colors");
-      for(const [name,value] of Object.entries(G.colors)){
+      const selectedTone=n.name??G.swatches[n.value];
+      for(const name of new Set([...G.paints(f),selectedTone])){
+        const value=G.colors[name];
         const swatch=button("",()=>replace(cut(n,name)),"swatch");
         swatch.title=name;swatch.setAttribute("aria-label",name);
         swatch.style.background=value;
@@ -534,11 +748,17 @@
         original=null;saveDraft();render();
         if(focused)$("inspector").querySelectorAll(".field")[index]?.querySelector("input[type=range]")?.focus({preventScroll:true});
       };
-      el.append(range,value);
+      const ruler=element("div",undefined,"ruler");
+      const ticks=Math.max(1,(scale.max-scale.min)/scale.step);
+      range.disabled=scale.max===scale.min;
+      ruler.style.setProperty("--tick",100/(ticks>36?ticks/5:ticks)+"%");
+      ruler.append(range);
+      el.append(ruler,value);
     }
     const lock=element("input");
     lock.type="checkbox";lock.className="lock";lock.checked=locks.has(key);
     lock.setAttribute("aria-label","锁定 "+label);
+    lock.title="随机变化时锁定"+label;
     lock.onchange=()=>lock.checked?locks.add(key):locks.delete(key);
     el.append(lock);
     return el;
@@ -604,10 +824,13 @@
     if(!render())return;
     for(let attempt=0;attempt<12;attempt++){
       const edits=[];
-      for(const f of G.fieldsFor(result,selected)){
+      for(const f of G.controlsFor(result,selected)){
         const {key,n,label}=f;
         if(locks.has(key))continue;
-        if(n.kind==="call")edits.push([n,G.swatches[Math.floor(Math.random()*G.swatches.length)]]);
+        if(n.kind==="call"||label==="颜色"||f.role==="颜色"){
+          const palette=G.paints(f);
+          edits.push([n,palette[Math.floor(Math.random()*palette.length)]]);
+        }
         else if(!/左右|高度|前后|朝外|转角|厚|底高|偏移|区域/.test(label)&&n.value){
           const value=n.value*(.78+Math.random()*.46);
           const grid=G.grid(f);
@@ -639,7 +862,7 @@
     };
     viewer.events.drag=(delta,e)=>{
       if(!drag)drag={node:current(),before:snapshot()};
-      const step=.1;
+      const step=.25;
       const x=round(Math.round(delta.x/step)*step),z=round(Math.round(delta.z/step)*step);
       viewer.set(result.parts.map(p=>p.root===drag.node.start?G.transform([p],G.shift(x,0,z))[0]:p),drag.node.start);
       drag.x=x;drag.z=z;
@@ -727,7 +950,7 @@
     }
     const img=element("img");img.alt="";img.src=icons.get(name);return img;
   }
-  const frames={"方框":"围框(3, 2.5, 0, 0.16, 胡桃)","尖顶框":"围框(4, 2.5, 1.2, 0.16, 胡桃)","多边框":"多边框(7, 2, 0.16, 胡桃)"};
+  const frames={"方框":"围框(3, 2.5, 0, 0.15, 胡桃)","尖顶框":"围框(4, 2.5, 1.25, 0.15, 胡桃)","多边框":"多边框(7, 2, 0.15, 胡桃)"};
   const categories={"建材":["木板","柱","砖","玻璃","瓦片","窗","门","土"],"框架":Object.keys(frames),"花木":["树","松树","花","灌木","石头"],"物件":["灯","苹果","球","绳","布"]};
   function shelf(name) {
     for(const b of $("categories").children)b.setAttribute("aria-pressed",b.textContent===name);
@@ -735,7 +958,7 @@
     for(const key of categories[name]){
       const material=frames[key]||drawChips.recipe(key);
       const b=button(key,()=>{
-        const x=result?.parts.length?Math.ceil((result.box.max[0]+G.compile(material).box.size[0]/2+.35)*10)/10:0;
+        const x=result?.parts.length?Math.ceil((result.box.max[0]+G.compile(material).box.size[0]/2+.25)*4)/4:0;
         add("摆放("+material+", "+x+", 0, 0, 0)");
       });
       b.draggable=true;
@@ -758,7 +981,7 @@
     if(!G.materials.has(name)&&!result.defs.has(name)&&!Object.hasOwn(frames,name))return;
     const value=Object.hasOwn(frames,name)?frames[name]:drawChips.recipe(name);
     if(!value)return;
-    const {x,z}=viewer.ground(e),snap=v=>Math.round(v*10)/10;
+    const {x,z}=viewer.ground(e),snap=v=>Math.round(v*4)/4;
     add("摆放("+value+", "+snap(x)+", 0, "+snap(z)+", 0)");
   };
   function modal(title){
@@ -847,25 +1070,30 @@
     location.href=S.link("../index.html",project);
   };
   $("guide").onclick=()=>{
-    const content=modal("生成式手册");
-    content.append(element("p","从物质栏添加零件。点选零件后再拖动可移动，拖动按 10 厘米吸附。滚轮或双指缩放，空白处拖动旋转，右键拖动平移。勾选结构里的多件物品可以组合成函数。"),
-      element("h3","最小的作品"),
-      element("code","花架(长度) = 木板(长度, 0.2, 1)\nmain = 上(花架(3), 一排(花, 6, 0.4))"),
-      element("p","每行一个定义，支持中文括号、加减乘除和 // 注释。单行作品可以省略 main = 。长度单位是米，角度用度，原点在底部中心。左右 X、高度 Y、前后 Z，正值朝右、上、前。"),
-      element("p","搭建只显示选中项和它引用的变量。拖动滑块按整数厘米、百分比、件数或角度吸附。气泡可以点选，也可拖动名称替换参数。点定义名同步改名，点右边的值更换内容。精确小数可直接在代码中输入。"),
-      element("h3","在框架内铺板"),
-      element("code","main = 填充(多边框(7, 2), 木板(4, 0.1, 0.3, 蜜木))"),
-      element("p","从底部添加框架，或勾选同一平面的多根梁，点「填充」预览。木板按长、厚、宽逐块裁切，玻璃按整面裁。铺设角度默认竖铺，90° 横铺。区域 0 表示全部。第五个参数可传入门窗，自动在板上留洞。试试「分格木框」或「杏子小屋」。"),
-      element("p","排列内的序号从 0 开始。试试 一排(柱(0.3, 1+序号/4), 6, 0.5)。改种子只更新随机和选择函数。随机变化会改选中项的尺寸、颜色和引用变量，勾选可锁定。"),
-      element("p","上、下、左、右、前、后按边界对齐。组合只分组，固定让各件一起落地。试放仅预览垂直落地，不判断平衡或滚动。"),
-      element("h3","物质与默认值"));
+    const content=modal("建造手册");
+    content.append(element("p","拖动物件，每格 25 厘米。拖动空白转动视角，滚轮或双指缩放。"),
+      element("p","选中一件，点「连接」。点操作旁的 ×，只去掉那一步。"),
+      element("p","左侧坐标轴随视角转动。红 X 是宽，绿 Y 是高，蓝 Z 是深。"));
+    function section(title){
+      const block=element("details");block.append(element("summary",title));content.append(block);return block;
+    }
+    section("连接与填充").append(
+      element("p","两根柱子用「跨接」架板。选窗户后点「连接」，调数量和高度。选木板可以合脊，再用平铺铺瓦。"),
+      element("p","从底部添加框架，或勾选同一平面的多根梁，点「填充」。试试作品集的「分格木框」。"),
+      element("code","支架 = 一排(柱, 2, 4)\nmain = 平铺(合脊(支架, 1.25), 瓦片)"));
+    section("编辑与试放").append(
+      element("p","气泡悬停预览，点开编辑。代码可折叠，距离单位为米，角度为度。"),
+      element("p","勾选参数可锁定随机变化。试放仅预览垂直落地，不模拟翻倒。"));
+    const materials=section("材料与颜色");
     for(const [name,m] of G.materials){
       const args=m.defaults.map((v,i)=>i===m.fields.length-1?G.swatches[v]:v);
-      content.append(element("code",name+"("+args.join(", ")+")　"+m.fields.join(" · ")));
+      materials.append(element("code",name+"("+args.join(", ")+")　"+m.fields.join(" · ")));
     }
-    content.append(element("h3","颜色"),element("p",G.swatches.join("、")),element("h3","运算"));
-    for(const [name,m] of G.ops)content.append(element("code",name+"("+m.fields.map((s,i)=>i>=m.min&&s!=="…"?"["+s+"]":s).join(", ")+")"));
-    content.append(element("p","方括号表示可选，省略的角度和间距偏移为零。开孔沿板的深度贯穿，裁切和弯曲请先在局部坐标中完成。"));
+    materials.append(element("p",G.swatches.join("、")));
+    const ops=section("全部运算");
+    ops.append(element("p","方括号内可省略。位置可用 "+Object.keys(G.anchors).join("、")+"。"));
+    for(const [name,m] of G.ops)if(!Object.hasOwn(G.anchors,name))
+      ops.append(element("code",name+"("+m.fields.map((s,i)=>i>=m.min&&s!=="…"?"["+s+"]":s).join(", ")+")"));
   };
 
   sync();tab(!render(true));

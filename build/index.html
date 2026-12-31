@@ -10,12 +10,14 @@
   <script defer src="language.js"></script>
   <script defer src="compiler.js"></script>
   <script defer src="infill.js"></script>
+  <script defer src="spatial.js"></script>
   <script defer src="editing.js"></script>
   <script defer src="chips.js"></script>
   <script defer src="examples.js"></script>
   <script defer src="library.js"></script>
   <script defer src="objects.js"></script>
   <script defer src="view.js"></script>
+  <script defer src="guides.js"></script>
   <script defer src="studio.js"></script>
 </head>
 <body>
@@ -34,6 +36,7 @@
   <main>
     <section id="viewport" aria-label="三维预览">
       <canvas id="scene" aria-label="拖动旋转，滚轮或双指缩放，右键拖动平移"></canvas>
+      <canvas id="axes" aria-label="右手坐标系，X 宽、Y 高、Z 深"></canvas>
       <div id="viewbar" class="row float">
         <button id="home" title="复位视角" aria-label="复位视角"><svg viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg></button>
         <button id="top">俯视</button>
@@ -76,11 +79,15 @@
         </div>
         <div id="symbols"></div>
         <div id="chipHint">点气泡选值，或把上方名称拖到参数上</div>
-        <div id="expressions"></div>
+        <div id="chipWorkspace">
+          <div id="expressions"></div>
+          <section id="arguments" aria-label="气泡参数" hidden></section>
+        </div>
         <button id="append">＋ 添加到 main</button>
       </div>
       <div id="editor" hidden>
-        <div class="row section"><strong class="fill">Guest · v1</strong><button id="format">整理代码</button><button id="run">运行 Ctrl ↵</button></div>
+        <div class="row section"><button id="fold">折叠函数</button><span class="fill"></span><button id="format">整理代码</button><button id="run">运行 Ctrl ↵</button></div>
+        <div id="folded" hidden></div>
         <div id="text">
           <pre id="lines" aria-hidden="true"></pre>
           <div id="buffer">
