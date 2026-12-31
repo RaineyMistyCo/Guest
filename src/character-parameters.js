@@ -1,6 +1,6 @@
 (() => {
   "use strict";
-  const Guest = window.Guest;
+  const Guest = window.Guest ??= {};
   const proportions={
     petite:{height:.96,headSize:1.06,build:1.05,legLength:.96,neck:.96,handSize:1,footSize:1},
     classic:{height:1.13,headSize:.91,build:.95,legLength:.96,neck:1.14,handSize:.94,footSize:.96},
@@ -83,7 +83,7 @@
       else hash.set("character", JSON.stringify(characterSnapshot()));
       url.hash = hash.toString();
       if (url.href !== location.href) history.replaceState(history.state, "", url.href);
-    } catch { /* The links carry a copy even when history is unavailable. */ }
+    } catch { /* History may be unavailable. */ }
   }
 
   function save() {
@@ -97,7 +97,7 @@
     }
   }
 
-  // One ordering for storage events, direct window messages and fallback
+  // One ordering for storage events, URL imports and fallback
   // broadcasts. A receiver never publishes the same edit as a new one.
   function receiveCharacter(record, fromStorage = false) {
     if (!record || !Number.isFinite(record.height)) return;
@@ -152,7 +152,7 @@
   try {
     channel = new BroadcastChannel(storageKey);
     channel.addEventListener("message", event => receiveCharacter(event.data));
-  } catch { /* Direct messages still cover an editor opened by the world. */ }
+  } catch { /* Storage events still work without a channel. */ }
   window.addEventListener("storage", event => {
     if (event.key !== storageKey || !event.newValue) return;
     try { receiveCharacter(JSON.parse(event.newValue), true); } catch { /* Ignore invalid settings. */ }

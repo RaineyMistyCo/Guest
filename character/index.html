@@ -8,8 +8,8 @@
   </head>
   <body>
     <header class="topbar">
-      <div class="title-group"><a class="brand" href="../index.html" aria-label="返回 Guest 风车岛">Guest<span>.</span></a><span class="divider"></span><h1>角色工作台</h1></div>
-      <div class="header-actions"><button type="button" id="save-photo">保存图片</button><a id="world-link" class="world-link" href="../index.html">返回主世界</a></div>
+      <div class="title-group"><span class="brand">Guest<span>.</span></span><span class="divider"></span><h1>角色工作台</h1></div>
+      <div class="header-actions"><button type="button" id="save-photo">保存图片</button></div>
     </header>
 
     <main class="workspace">
@@ -59,7 +59,7 @@
           <button type="button" id="preview-body" hidden title="仅在当前预览中隐藏衣服和鞋袜，不更改装扮存档">隐藏衣鞋</button>
         </div>
         <section id="options" class="options" aria-label="造型参数"></section>
-        <p class="editor-note">更改自动保存，并同步到主世界</p>
+        <p class="editor-note">更改自动保存在本机</p>
       </aside>
     </main>
 
@@ -74,7 +74,6 @@
         <button type="button" data-motion="walk" aria-pressed="false">行走</button>
         <button type="button" data-motion="run" aria-pressed="false">奔跑</button>
       </div>
-      <button id="return-button" class="return-button" type="button">回到主世界</button>
     </footer>
     <p id="notice" class="notice" role="status" hidden></p>
     <noscript><p class="viewer-error">请开启 JavaScript 后使用角色工作台。</p></noscript>
@@ -89,7 +88,6 @@
       }, true);
     </script>
     <script defer src="../vendor/three.min.js"></script>
-    <script defer src="../src/config.js"></script>
     <script defer src="../src/character-parameters.js"></script>
     <script defer src="../src/art.js"></script>
     <script defer src="../src/body-surface.js"></script>

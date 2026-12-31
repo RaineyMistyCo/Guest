@@ -5,25 +5,19 @@ const fs=require("node:fs"),vm=require("node:vm"),assert=require("node:assert/st
 const env={atob,location:{search:""},AbortController,console,addEventListener(){},URLSearchParams,clearTimeout,setTimeout};
 env.window=env;
 vm.createContext(env);
-// Include world movement in document order to catch shared names.
+// Run the model scripts in the standalone studio’s actual load order.
 const path=require("node:path");
-const modules=new Set(["vendor/three.min","src/config","src/character-parameters","src/body-surface",
-  "src/fitting","src/motion","character/luna","character/luna-gown/world","character/luna-mesh-v2/wig","src/crystal","character/mechanic","character/mechanic/mesh",
-  "character/mechanic/world","character/wardrobe","src/character","src/movement"]);
-const entry=fs.readFileSync(path.resolve(__dirname,"../index.html"),"utf8");
-for(const [,mod] of entry.matchAll(/<script defer src="\.\/([^"]+)\.js"/g)){
-  if(!modules.delete(mod))continue;
-  vm.runInContext(fs.readFileSync(path.resolve(__dirname,"..",mod+".js"),"utf8"),env,{filename:mod});
+const studio=path.resolve(__dirname,"../character");
+const entry=fs.readFileSync(path.join(studio,"index.html"),"utf8");
+function load(src){
+  vm.runInContext(fs.readFileSync(path.resolve(studio,src),"utf8"),env,{filename:src});
 }
-assert.equal(modules.size,0);
-const studioGown="character/luna-gown/studio.js";
-assert(fs.readFileSync(path.resolve(__dirname,"../character/index.html"),"utf8").includes("./luna-gown/studio.js"));
-vm.runInContext(fs.readFileSync(path.resolve(__dirname,"..",studioGown),"utf8"),env,{filename:studioGown});
-const studioEntry=fs.readFileSync(path.resolve(__dirname,"../character/index.html"),"utf8");
-for(const script of ["mechanic","mechanic/mesh","mechanic/studio"])assert(studioEntry.includes("./"+script+".js"));
-const studioMaps="character/mechanic/studio.js";
-vm.runInContext(fs.readFileSync(path.resolve(__dirname,"..",studioMaps),"utf8"),env,{filename:studioMaps});
-assert.equal(typeof env.Guest.createMotion().speed,"number");
+for(const [,src] of entry.matchAll(/<script defer src="([^"]+\.js)"/g)){
+  if(src!=="./lighting.js" && src!=="./studio.js")load(src);
+}
+// Keep coverage of the lightweight assets without loading them in the editor.
+load("./luna-gown/world.js");
+load("./mechanic/world.js");
 const {THREE,Guest}=env;
 Guest.contactShadow=root=>{const s=new THREE.Mesh(new THREE.PlaneGeometry(),new THREE.MeshBasicMaterial());s.material.map={dispose(){}};root.add(s);return s;};
 const {shape,vertical,unit}=Guest.fitModel;

@@ -53,10 +53,6 @@
     });
     let contextLost = false;
     let noticeTimeout;
-    const worldWindow = window.opener;
-    const messageOrigin = location.protocol === "file:" ? "*" : location.origin;
-    let connectedToWorld = false;
-
     const container = $("#canvas-container");
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio || 1, 1.5), 2));
@@ -168,15 +164,6 @@
       noticeTimeout = setTimeout(() => { element.hidden = true; }, 3200);
     }
 
-    const returnPose = new URLSearchParams(location.hash.slice(1)).get("pose");
-    function updateWorldLink() {
-      const target = new URL("../index.html", location.href);
-      const hash = new URLSearchParams({ character: JSON.stringify(Guest.characterSnapshot()) });
-      if (returnPose) hash.set("pose", returnPose);
-      target.hash = hash.toString();
-      $("#world-link").href = $(".brand").href = target.href;
-    }
-
     // Range input updates the label immediately. Coalesce the expensive
     // geometry, storage and window updates instead of sending every pointer event.
     let dirty = false;
@@ -184,12 +171,6 @@
       if (!dirty) return;
       dirty = false;
       Guest.setCurrentCharacter(parameters);
-      updateWorldLink();
-      if (worldWindow && !worldWindow.closed) {
-        try {
-          worldWindow.postMessage({ type:"guest:character-change", parameters:Guest.characterSnapshot() }, messageOrigin);
-        } catch { /* Navigation also carries the final edit. */ }
-      }
     }
     function setParameters(value, defer = false) {
       const next = normalizeCharacterParameters(value);
@@ -205,7 +186,6 @@
       parameters = value;
       markSize();
       pendingRebuild = true;
-      updateWorldLink();
       if(editor==="wear")renderPanel();
       else updatePreviewButton();
       // Preserve focus and pointer capture when external changes arrive.
@@ -217,13 +197,6 @@
       }
       for (const button of document.querySelectorAll("#options button[data-param]"))
         button.setAttribute("aria-pressed",String(button.dataset.value === parameters[button.dataset.param]));
-    });
-    window.addEventListener("message", event => {
-      const originMatches = event.origin === location.origin || (location.protocol === "file:" && event.origin === "null");
-      if (!worldWindow || event.source !== worldWindow || !originMatches) return;
-      if (event.data?.type !== "guest:character-current") return;
-      connectedToWorld = true;
-      Guest.receiveCharacter(event.data.parameters);
     });
     $("#options").addEventListener("change",flushEdit);
     document.addEventListener("visibilitychange",()=>{ if (document.hidden) flushEdit(); });
@@ -414,24 +387,6 @@
     document.querySelectorAll("[data-frame]").forEach(button=>button.addEventListener("click",()=>selectFrame(button.dataset.frame)));
     document.querySelectorAll("[data-angle]").forEach(button=>button.addEventListener("click",()=>selectAngle(Number(button.dataset.angle))));
 
-    function returnToWorld(event) {
-      event?.preventDefault();
-      flushEdit();
-      updateWorldLink();
-      if (connectedToWorld && worldWindow && !worldWindow.closed) {
-        worldWindow.focus();
-        window.close();
-      } else {
-        location.assign($("#world-link").href);
-      }
-    }
-    $("#return-button").addEventListener("click", returnToWorld);
-    for (const link of [$("#world-link"),$(".brand")]) link.addEventListener("click", event => {
-      flushEdit();
-      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      returnToWorld(event);
-    });
-
     function setZoom(value) { zoom = THREE.MathUtils.clamp(value, 0.65, 1.7); }
     $("#zoom-in").addEventListener("click", () => setZoom(zoom * 1.15));
     $("#zoom-out").addEventListener("click", () => setZoom(zoom / 1.15));
@@ -502,10 +457,6 @@
 
     selectFrame("show");
     renderPanel();
-    updateWorldLink();
-    if (worldWindow && !worldWindow.closed) {
-      try { worldWindow.postMessage({ type: "guest:character-ready", parameters: Guest.characterSnapshot() }, messageOrigin); } catch { /* Standalone editor. */ }
-    }
     let capture=false;
     $("#save-photo").addEventListener("click",()=>{
       capture=true;
@@ -555,8 +506,7 @@
       viewKey=key;
       if (pendingRebuild) {
         flushEdit();
-        // This is a local fitting view. Storage and the world always see
-        // the original outfit choices, including during a slider drag.
+        // Hiding clothes for fitting never changes the saved outfit.
         character.setParameters(hideClothes ? {...parameters,outfit:false,shoes:false} : parameters);
         metrics = character.getMetrics();
         pendingRebuild = false;

@@ -221,15 +221,15 @@
 
 ## 10. 从现在的风车岛开始验证
 
-现有岛上已经能找到许多合适的样本。以下是当前实现与设计设想之间的对应关系。
+风车岛现已保存在 [archive/windmill-island](https://github.com/RaineyMistyCo/Guest/tree/archive/windmill-island) 分支。以下链接指向清理前的源码，方便对照原有实现与设计设想。
 
 | 现在能看到的东西 | 可以拿来验证什么 | 还缺什么 |
 | --- | --- | --- |
-| [花和花田](./src/world.js#L219)逐株读取地形高度，一朵小花由叶片、花瓣和花心共同绘制 | 把整朵花当作物质，根部贴地，沿不同路径排列 | 把根部、参数和种植关系提供给创作者 |
-| [桥板与围栏](./src/world.js#L95)按位置、坡度和间距重复摆放零件 | 同一套放置和排列能否表达桥面、栏杆和立柱 | 保留可编辑的板件身份和连接关系 |
-| [地形与桥面](./src/island.js#L22)分别计算地表和过桥时的高度 | 同一水平位置可能要选泥土、桥面或楼板 | 多层表面的选择与支撑检测 |
-| [静态景物](./src/scenery.js#L41)把各零件顶点写入共享缓冲，[场景](./src/world.js#L18)按区域合并 | 编辑数据和最终绘制可以采用不同安排 | 保留原始生成关系，修改一块板时能定位受影响的部分 |
-| [角色移动](./src/movement.js#L8)目前处理岛上移动和障碍，[风车](./src/world.js#L317)按时间转动 | 保留已有游玩手感、视角和场景表现 | 不能据此假定已有通用刚体、铰链、承重或布料模拟 |
+| [花和花田](https://github.com/RaineyMistyCo/Guest/blob/716e9dd85d155dea037d1db03c1821bf4a3d74c7/src/world.js#L219)逐株读取地形高度，一朵小花由叶片、花瓣和花心共同绘制 | 把整朵花当作物质，根部贴地，沿不同路径排列 | 把根部、参数和种植关系提供给创作者 |
+| [桥板与围栏](https://github.com/RaineyMistyCo/Guest/blob/716e9dd85d155dea037d1db03c1821bf4a3d74c7/src/world.js#L95)按位置、坡度和间距重复摆放零件 | 同一套放置和排列能否表达桥面、栏杆和立柱 | 保留可编辑的板件身份和连接关系 |
+| [地形与桥面](https://github.com/RaineyMistyCo/Guest/blob/716e9dd85d155dea037d1db03c1821bf4a3d74c7/src/island.js#L22)分别计算地表和过桥时的高度 | 同一水平位置可能要选泥土、桥面或楼板 | 多层表面的选择与支撑检测 |
+| [静态景物](https://github.com/RaineyMistyCo/Guest/blob/716e9dd85d155dea037d1db03c1821bf4a3d74c7/src/scenery.js#L41)把各零件顶点写入共享缓冲，[场景](https://github.com/RaineyMistyCo/Guest/blob/716e9dd85d155dea037d1db03c1821bf4a3d74c7/src/world.js#L18)按区域合并 | 编辑数据和最终绘制可以采用不同安排 | 保留原始生成关系，修改一块板时能定位受影响的部分 |
+| [角色移动](https://github.com/RaineyMistyCo/Guest/blob/716e9dd85d155dea037d1db03c1821bf4a3d74c7/src/movement.js#L8)目前处理岛上移动和障碍，[风车](https://github.com/RaineyMistyCo/Guest/blob/716e9dd85d155dea037d1db03c1821bf4a3d74c7/src/world.js#L317)按时间转动 | 保留已有游玩手感、视角和场景表现 | 不能据此假定已有通用刚体、铰链、承重或布料模拟 |
 
 ### 最值得先做的四个试验
 
