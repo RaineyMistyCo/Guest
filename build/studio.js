@@ -39,6 +39,17 @@
   const undo=[],redo=[],marked=new Set(),locks=new Set();
   const snapshot=()=>({...project,selected});
   const current=()=>result?.roots[selected];
+  let preview=null,layer="all";
+  function setLayer(name){
+    if(layer===name)return;
+    layer=name;
+    for(const b of $("layers").children)b.setAttribute("aria-pressed",b.dataset.layer===layer);
+    viewer?.layer(layer);
+  }
+  for(const b of $("layers").children)b.onclick=()=>{
+    stopTest();
+    setLayer(b.dataset.layer);
+  };
   const round=v=>Math.round(v*1000)/1000;
   const raw=node=>project.source.slice(node.start,node.end);
   const cut=(node,text)=>G.patch(project.source,[[node,text]]);
@@ -48,7 +59,7 @@
     $("undo").disabled=!undo.length;
     $("redo").disabled=!redo.length;
     $("place").disabled=!!error||!result?.parts.length;
-    for(const id of ["random","seed","test","group"])$(id).disabled=!!error||!result?.parts.length;
+    for(const id of ["random","seed","test","group","fill"])$(id).disabled=!!error||!result?.parts.length;
   }
   function remember(s=snapshot()){
     undo.push(s);if(undo.length>80)undo.shift();
@@ -113,6 +124,7 @@
   function render(fit=false,updateUI=true) {
     clearTimeout(queued);
     stopTest();
+    preview=null;
     const previous=result;
     try {result=G.compile(project.source,project.seed);}
     catch(e){message(e); return false;}
@@ -121,6 +133,8 @@
       if(now/size>1.5||size/now>1.5||result.box.center.some((v,i)=>Math.abs(v-previous.box.center[i])>size))fit=true;
     }
     selected=Math.min(selected,Math.max(0,result.roots.length-1));
+    $("layers").hidden=!viewer||!result.parts.some(p=>p.infill);
+    if($("layers").hidden)setLayer("all");
     viewer?.set(result.parts,current()?.start??null,fit);
     $("seed").textContent="种子 "+project.seed+" ↻";
     message(null);
@@ -152,6 +166,7 @@
     sync();if(!render())tab(true);saveDraft();dirty=true;
   }
   function tab(active,showChips=false){
+    if(preview)render();
     code=active;bubbles=showChips;
     $("editor").hidden=!code;
     $("formulas").hidden=!bubbles;
@@ -208,6 +223,7 @@
     }
   };
   document.addEventListener("keydown",e=>{
+    if(preview&&e.key==="Escape")render();
     if($("dialog").open||e.isComposing||!(e.ctrlKey||e.metaKey))return;
     const k=e.key.toLowerCase();
     if(k==="s"){e.preventDefault();save();}
@@ -240,6 +256,7 @@
     return cut(node,"摆放("+raw(node)+", "+offset.join(", ")+")");
   }
   function select(i){
+    if(preview)render();
     selected=i;
     viewer?.select(current()?.start??null);
     if(code)reveal(current());
@@ -260,7 +277,10 @@
       const check=element("input");
       check.type="checkbox";check.checked=marked.has(i);
       check.setAttribute("aria-label","加入组合 "+(i+1));
-      check.onchange=()=>check.checked?marked.add(i):marked.delete(i);
+      check.onchange=()=>{
+        if(check.checked)marked.add(i);else marked.delete(i);
+        if(preview)render();
+      };
       const b=button((i+1)+"　"+G.describe(n),()=>select(i));
       b.title=raw(n);
       b.setAttribute("aria-pressed",i===selected);
@@ -283,6 +303,13 @@
     panel.append(actions);
     const edit=row(element("strong",G.describe(node)+" · 参数"),element("small","勾选锁定随机"));
     edit.classList.add("section");panel.append(edit);
+    const boards=result.parts.filter(p=>p.root===node.start&&p.infill);
+    if(boards.length){
+      const info=row(element("small","自动裁切 · "+boards.length+" 块板"));
+      const call=G.fillCall(node,result);
+      if(call)info.append(button("查看填充",()=>reveal(call)));
+      panel.append(info);
+    }
     let section;
     for(const f of fields){
       if(section!==f.parent)panel.append(element("h4",f.parent==="引用参数"?"引用的变量 · 修改会影响所有引用处":f.parent||"数值","field-group"));
@@ -296,6 +323,97 @@
     }
     extra.classList.add("group");panel.append(extra);
   }
+
+  // The temporary model never writes to the draft or the island. Confirmation
+  // commits one ordinary language expression, including for multiple roots.
+  $("fill").onclick=()=>{
+    if(!render())return;
+    const nodes=marked.size?result.roots.filter((_,i)=>marked.has(i)):[current()];
+    const first=nodes[0],panel=$("inspector");
+    if(!first)return;
+    const frame=nodes.length===1?raw(first):"固定(\n    "+nodes.map(raw).join(",\n    ")+"\n  )";
+    const rest=result.roots.filter(n=>n===first||!nodes.includes(n));
+    const index=rest.indexOf(first);
+    const existing=nodes.length===1&&G.fillCall(first,result);
+    const multi=result.parts.some(p=>p.root===first.start&&p.infill?.count>1);
+    if(existing&&(!multi||first.name!=="填充")){
+      reveal(existing);
+      tell("这里已有填充，选中的表达式控制铺板方式");
+      return;
+    }
+    setLayer("all");
+    const box=element("div",undefined,"fillChooser");
+    const info=element("div");info.id="fillInfo";info.role="status";
+    const area=element("select");area.setAttribute("aria-label","填充区域");
+    const cancel=button("取消",()=>render());
+    const accept=button("确认填充",()=>{
+      if(!preview?.source)return;
+      const next=preview.source;
+      marked.clear();locks.clear();
+      replace(next,index);
+    },"accent");
+    let angle=0,material="木板",width=.3;
+    const build=region=>{
+      const stock=material==="木板"?"木板(4, 0.1, "+width+", 蜜木)":"玻璃(1, 1, 0.06, 海蓝)";
+      const base=existing&&!region&&first.args.length<5&&!G.fillCall(first.args[0],result)?raw(first.args[0]):frame;
+      const call="填充("+base+", "+stock+", "+angle+", "+region+")";
+      return nodes.length===1?cut(first,call):cut(result.body,"组合(\n  "+rest.map(n=>n===first?call:raw(n)).join(",\n  ")+"\n)");
+    };
+    function update(){
+      const region=+area.value;
+      const source=build(region);
+      try{
+        const model=G.compile(source,project.seed),root=model.roots[index].start;
+        const boards=model.parts.filter(p=>p.root===root&&p.infill&&(!region||p.infill.id===region));
+        const count=boards[0].infill.count;
+        if(!area.length){
+          area.append(new Option("全部区域","0"));
+          for(let i=1;i<=count;i++)area.append(new Option("区域 "+i,i));
+        }
+        area.parentElement.hidden=count===1;
+        info.className="";
+        info.textContent=count+" 个闭合面 · 预览 "+boards.length+" 块"+material+(count>1?"，点画面中的板可单选区域。":"");
+        accept.disabled=false;
+        preview={source,pick:p=>{
+          if(p?.root!==root||!p.infill||count===1)return;
+          area.value=region===p.infill.id?"0":String(p.infill.id);update();
+        }};
+        viewer?.set(model.parts,root);
+      }catch(e){
+        info.textContent=e.message;info.className="error";
+        preview={};accept.disabled=true;
+        viewer?.set(result.parts,first.start);
+      }
+    }
+    function options(label,values,chosen,onchange){
+      const group=row(element("span",label));
+      for(const [text,value] of values){
+        const b=button(text,()=>{
+          for(const child of group.querySelectorAll("button"))child.setAttribute("aria-pressed",child===b);
+          onchange(value);update();
+        });
+        b.setAttribute("aria-pressed",chosen===value);group.append(b);
+      }
+      return group;
+    }
+    const direction=options("方向",[["竖铺",0],["斜铺",45],["横铺",90]],0,v=>angle=v);
+    const widths=options("板宽",[["20 cm",.2],["30 cm",.3],["40 cm",.4]],width,v=>width=v);
+    const materials=options("材料",[["逐块木板","木板"],["整面玻璃","玻璃"]],material,v=>{
+      material=v;direction.hidden=widths.hidden=v==="玻璃";
+    });
+    area.onchange=update;
+    if(existing){
+      const count=result.parts.find(p=>p.root===first.start&&p.infill).infill.count;
+      const used=new Set(result.parts.filter(p=>p.root===first.start&&p.infill).map(p=>p.infill.id));
+      area.append(new Option("全部区域","0"));
+      for(let i=1;i<=count;i++)area.append(new Option("区域 "+i,i));
+      area.value=String(Array.from({length:count},(_,i)=>i+1).find(id=>!used.has(id))||1);
+    }
+    box.append(element("strong","填充框架"),info,materials,widths,direction,row(element("span","范围"),area),row(cancel,accept));
+    panel.replaceChildren(box);
+    update();
+    $("controls").scrollTop=panel.offsetTop-panel.parentElement.offsetTop;
+  };
   function operations(node){
     const content=modal("零件操作");
     const choices=()=>{
@@ -392,7 +510,7 @@
       range.value=scale.snap(n.value);
       range.setAttribute("aria-label",label);
       const display=()=>{
-        value.textContent=range.value+scale.unit;
+        value.textContent=f.role==="区域"&&range.value==="0"?"全部":range.value+scale.unit;
         range.setAttribute("aria-valuetext",value.textContent);
       };
       display();
@@ -490,7 +608,7 @@
         const {key,n,label}=f;
         if(locks.has(key))continue;
         if(n.kind==="call")edits.push([n,G.swatches[Math.floor(Math.random()*G.swatches.length)]]);
-        else if(!/左右|高度|前后|朝外|转角|厚|底高|偏移/.test(label)&&n.value){
+        else if(!/左右|高度|前后|朝外|转角|厚|底高|偏移|区域/.test(label)&&n.value){
           const value=n.value*(.78+Math.random()*.46);
           const grid=G.grid(f);
           edits.push([n,String(grid.value(grid.snap(value)))]);
@@ -510,12 +628,13 @@
     $("minus").onclick=()=>viewer.zoom(.8);
     $("plus").onclick=()=>viewer.zoom(1.25);
     viewer.events.select=part=>{
+      if(preview){preview.pick?.(part);return;}
       if(!part||error||test)return;
       select(result.roots.findIndex(n=>n.start===part.root));
       if(!code)$("outline").querySelector('[aria-pressed=true]')?.scrollIntoView({block:"nearest"});
     };
     viewer.events.canMove=part=>{
-      if(!part||code||error||test||part.root!==current()?.start)return false;
+      if(!part||code||error||test||preview||layer!=="all"||part.root!==current()?.start)return false;
       return true;
     };
     viewer.events.drag=(delta,e)=>{
@@ -544,6 +663,7 @@
   $("test").onclick=()=>{
     if(test){stopTest();return;}
     if(!render()||!viewer)return;
+    setLayer("all");
     if(result.parts.length>320){tell("试放限 320 件物质");return;}
     const groups=new Map();
     result.parts.forEach((p,i)=>{
@@ -607,16 +727,15 @@
     }
     const img=element("img");img.alt="";img.src=icons.get(name);return img;
   }
-  const categories={"建材":["木板","柱","砖","玻璃","瓦片","窗","门","土"],"花木":["树","松树","花","灌木","石头"],"物件":["灯","苹果","球","绳","布"]};
+  const frames={"方框":"围框(3, 2.5, 0, 0.16, 胡桃)","尖顶框":"围框(4, 2.5, 1.2, 0.16, 胡桃)","多边框":"多边框(7, 2, 0.16, 胡桃)"};
+  const categories={"建材":["木板","柱","砖","玻璃","瓦片","窗","门","土"],"框架":Object.keys(frames),"花木":["树","松树","花","灌木","石头"],"物件":["灯","苹果","球","绳","布"]};
   function shelf(name) {
     for(const b of $("categories").children)b.setAttribute("aria-pressed",b.textContent===name);
     $("shelf").replaceChildren();
     for(const key of categories[name]){
-      const args=G.materials.get(key).defaults.slice();
-      args[args.length-1]=G.swatches[args.at(-1)];
-      const material=key+"("+args.join(", ")+")";
+      const material=frames[key]||drawChips.recipe(key);
       const b=button(key,()=>{
-        const x=result?.parts.length?Math.ceil((result.box.max[0]+G.compile(key).box.size[0]/2+.35)*10)/10:0;
+        const x=result?.parts.length?Math.ceil((result.box.max[0]+G.compile(material).box.size[0]/2+.35)*10)/10:0;
         add("摆放("+material+", "+x+", 0, 0, 0)");
       });
       b.draggable=true;
@@ -624,7 +743,7 @@
         e.dataTransfer.setData("application/x-guest-expression",key);
         e.dataTransfer.effectAllowed="copy";
       };
-      const img=thumbnail(key);
+      const img=thumbnail(frames[key]||key);
       if(img){img.draggable=false;b.prepend(img);}
       $("shelf").append(b);
     }
@@ -636,8 +755,8 @@
     e.preventDefault();
     if(!viewer||!result||error)return;
     const name=e.dataTransfer.getData("application/x-guest-expression");
-    if(!G.materials.has(name)&&!result.defs.has(name))return;
-    const value=drawChips.recipe(name);
+    if(!G.materials.has(name)&&!result.defs.has(name)&&!Object.hasOwn(frames,name))return;
+    const value=Object.hasOwn(frames,name)?frames[name]:drawChips.recipe(name);
     if(!value)return;
     const {x,z}=viewer.ground(e),snap=v=>Math.round(v*10)/10;
     add("摆放("+value+", "+snap(x)+", 0, "+snap(z)+", 0)");
@@ -666,6 +785,7 @@
   function open(next) {
     if(dirty&&!confirm("替换当前草稿？如需保留，请先保存到作品集。"))return;
     $("dialog").close();
+    setLayer("all");
     project={...next};
     selected=0;undo.length=redo.length=0;marked.clear();locks.clear();
     sync();tab(!render(true));saveDraft();dirty=false;
@@ -733,6 +853,9 @@
       element("code","花架(长度) = 木板(长度, 0.2, 1)\nmain = 上(花架(3), 一排(花, 6, 0.4))"),
       element("p","每行一个定义，支持中文括号、加减乘除和 // 注释。单行作品可以省略 main = 。长度单位是米，角度用度，原点在底部中心。左右 X、高度 Y、前后 Z，正值朝右、上、前。"),
       element("p","搭建只显示选中项和它引用的变量。拖动滑块按整数厘米、百分比、件数或角度吸附。气泡可以点选，也可拖动名称替换参数。点定义名同步改名，点右边的值更换内容。精确小数可直接在代码中输入。"),
+      element("h3","在框架内铺板"),
+      element("code","main = 填充(多边框(7, 2), 木板(4, 0.1, 0.3, 蜜木))"),
+      element("p","从底部添加框架，或勾选同一平面的多根梁，点「填充」预览。木板按长、厚、宽逐块裁切，玻璃按整面裁。铺设角度默认竖铺，90° 横铺。区域 0 表示全部。第五个参数可传入门窗，自动在板上留洞。试试「分格木框」或「杏子小屋」。"),
       element("p","排列内的序号从 0 开始。试试 一排(柱(0.3, 1+序号/4), 6, 0.5)。改种子只更新随机和选择函数。随机变化会改选中项的尺寸、颜色和引用变量，勾选可锁定。"),
       element("p","上、下、左、右、前、后按边界对齐。组合只分组，固定让各件一起落地。试放仅预览垂直落地，不判断平衡或滚动。"),
       element("h3","物质与默认值"));

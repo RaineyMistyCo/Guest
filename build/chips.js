@@ -4,6 +4,7 @@
   const G=GuestLang;
   const names=/^[\p{L}_][\p{L}\p{N}_]*$/u;
   const templates={
+    填充:"$, 木板(4, 0.1, 0.3, 蜜木), 0, 0",围框:"4, 2.5, 1",多边框:"7, 2",
     摆放:"$, 0, 0, 0, 0",移动:"$, 0, 0, 0",旋转:"$, 45, 0, 0",缩放:"$, 1",
     镜像:"$",固定:"$",组合:"$",锚定:"$",染色:"$, 海蓝",
     一排:"$, 3, 1",阵列:"$, 2, 2, 1, 1",环绕:"$, 6, 2, 1",散布:"$, 6, 3, 3",
@@ -113,7 +114,7 @@
         return name+"("+defaults.join(", ")+")";
       }
       if(Object.hasOwn(templates,name)){
-        const value=templates[name].replace("$",target?text(target):"木板");
+        const value=templates[name].replace("$",target?text(target):name==="填充"?"多边框(7, 2)":"木板");
         return value?name+"("+value+")":name;
       }
       const d=result.defs.get(name);

@@ -9,6 +9,7 @@
   <script defer src="../vendor/three.min.js"></script>
   <script defer src="language.js"></script>
   <script defer src="compiler.js"></script>
+  <script defer src="infill.js"></script>
   <script defer src="editing.js"></script>
   <script defer src="chips.js"></script>
   <script defer src="examples.js"></script>
@@ -39,6 +40,11 @@
         <button id="minus" aria-label="缩小">−</button><button id="plus" aria-label="放大">＋</button>
       </div>
       <div class="float" id="previewActions"><button id="test">▷ 试放</button></div>
+      <div class="float row" id="layers" hidden aria-label="查看建造步骤">
+        <button data-layer="frame">框架</button>
+        <button data-layer="infill">铺板</button>
+        <button data-layer="all" aria-pressed="true">成品</button>
+      </div>
       <div class="tips" id="tips">拖动旋转 · 滚轮缩放 · 右键平移</div>
       <div class="float" id="materials">
         <div class="row" id="categories"></div>
@@ -57,7 +63,7 @@
       </div>
       <div id="status" role="status"></div>
       <div id="controls">
-        <div class="row spread section"><strong>作品结构</strong><button id="group">组合成函数</button></div>
+        <div class="row section"><strong class="fill">作品结构</strong><button id="fill">填充</button><button id="group">组合成函数</button></div>
         <div id="outline"></div>
         <div id="inspector"></div>
       </div>

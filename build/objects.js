@@ -64,6 +64,55 @@
     return geo;
   }
 
+  // Each profile is a union of convex strips in board-local XY. Keep the
+  // exact outline at the joint and give the two exposed faces a small bevel.
+  function cutBoard({profile,dims:[w,h,d],name}) {
+    const vertices=[],faces=[];
+    const bevel=name==="玻璃"?0:Math.min(.009,w*.06,h*.06,d*.15);
+    const vertex=([x,y],side,inset)=>{
+      vertices.push(x*(1-inset*2/w),y+(1-2*y/h)*inset,side*(d/2-bevel+inset));
+      return vertices.length/3-1;
+    };
+    const quad=(a,b,c,d)=>faces.push(a,b,c,a,c,d);
+    const vertical=new Map();
+    function rim(a,b){
+      for(const side of [-1,1]){
+        if(!bevel)break;
+        const p=side>0?a:b,q=side>0?b:a;
+        quad(vertex(p,side,0),vertex(q,side,0),vertex(q,side,bevel),vertex(p,side,bevel));
+      }
+      quad(vertex(a,-1,0),vertex(b,-1,0),vertex(b,1,0),vertex(a,1,0));
+    }
+    for(const poly of profile){
+      for(const side of [-1,1]){
+        const face=poly.map(v=>vertex(v,side,bevel));
+        for(let i=2;i<face.length;i++){
+          if(side>0)faces.push(face[0],face[i-1],face[i]);
+          else faces.push(face[0],face[i],face[i-1]);
+        }
+      }
+      for(let i=0;i<poly.length;i++){
+        const a=poly[i],b=poly[(i+1)%poly.length];
+        if(Math.abs(a[0]-b[0])>1e-7)rim(a,b);
+        else {
+          const x=+a[0].toFixed(7);
+          if(!vertical.has(x))vertical.set(x,[]);
+          vertical.get(x).push([a[1],1],[b[1],-1]);
+        }
+      }
+    }
+    // Opposing edges between adjacent sweep strips cancel, including partial
+    // overlaps at a notch. Only the actual cut perimeter gets a bevel.
+    for(const [x,ends] of vertical){
+      let last,count=0;
+      for(const [y,delta] of ends.sort((a,b)=>a[0]-b[0])){
+        if(count&&y-last>1e-7)rim([x,count>0?last:y],[x,count>0?y:last]);
+        count+=delta;last=y;
+      }
+    }
+    return geometry(vertices,faces);
+  }
+
   // Reuse a small set of geometries across the island, thumbnails and workbench.
   const shapes={
     box:plank(), ball:new T.SphereGeometry(.5,14,10), bud:new T.SphereGeometry(.5,8,6),
@@ -83,7 +132,7 @@
       unit.rotation.set(rx,ry,rz,"YXZ");
       unit.updateMatrix();
       const m=new T.Matrix4().multiplyMatrices(base,unit.matrix);
-      if(m.determinant()<0)m.scale(new T.Vector3(-1,1,1));
+      if(m.determinant()<0)m.scale(kind.includes(":cut:")?new T.Vector3(1,1,-1):new T.Vector3(-1,1,1));
       if(!batches.has(kind))batches.set(kind,[]);
       const color=new T.Color(tint);
       if(marked)color.lerp(tempColor.set("#fff09b"),.055);
@@ -98,6 +147,13 @@
       const color=palette[hue], shade=new T.Color(color).multiplyScalar(.75);
       base=matrix(part.m);
       marked=selected!==null && selected===part.root;
+      if(part.profile){
+        const key=(name==="玻璃"?"glass":"wood")+":cut:"+JSON.stringify([w,h,d,part.profile]);
+        if(!special.has(key))special.set(key,cutBoard(part));
+        const grain=name==="玻璃"?1:1-.023*((part.infill.col*3+part.infill.row)%4);
+        put(key,new T.Color(color).multiplyScalar(grain),0,0,0,1,1,1);
+        continue;
+      }
       switch(name) {
         case "木板": case "玻璃": case "砖": case "土": {
           const height=h-(bend||0);

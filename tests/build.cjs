@@ -7,7 +7,7 @@ const base=path.join(__dirname,"..");
 const env={AbortController,console};
 env.window=env;
 vm.createContext(env);
-for (const script of ["build/language","build/compiler","build/library","build/examples","build/editing","src/island"])
+for (const script of ["build/language","build/compiler","build/infill","build/library","build/examples","build/editing","src/island"])
   vm.runInContext(fs.readFileSync(path.join(base,script+".js"),"utf8"),env,{filename:script});
 const {compile,examples,land,store,patch,Diagnostic}=env.GuestLang;
 function near(a,b){assert(Math.abs(a-b)<1e-6,a+" != "+b);}
@@ -80,11 +80,65 @@ assert(!materials.has("屋顶")&&materials.has("瓦片"));
 assert(cottage.parts.filter(p=>p.name==="瓦片").length>100);
 assert(!compile(examples["双坡瓦顶"]).parts.some(p=>p.name==="窗"));
 assert(cottage.defs.has("屋顶"));
+// Compare actual sawn areas, not the bounding boxes of sloping end cuts.
+const inserts=r=>r.parts.filter(p=>p.infill);
+const area=parts=>parts.reduce((total,p)=>total+p.profile.reduce((s,polygon)=>
+  s+polygon.reduce((sum,[x,y],i)=>{
+    const [a,b]=polygon[(i+1)%polygon.length];
+    return sum+(x*b-y*a)/2;
+  },0),0),0);
+const fill=s=>inserts(compile("填充("+s+")"));
+const beam="木板(3, 0.2, 0.2)";
+const posts="移动(一排(木板(0.2, 1.8, 0.2), 2, 2.8), 0, 0.2, 0)";
+const manual=(y,z)=>"固定("+beam+", 移动("+beam+",0,"+y+","+z+"),"+posts+")";
+near(area(fill(manual(2,0)+",木板")),2.6*1.8);
+bad("填充("+manual(2.01,0)+",木板)",/闭合/);
+bad("填充("+manual(2,.1)+",木板)",/同一平面/);
+bad("填充(围框(4,3),瓦片)",/木板或玻璃/);
+bad("填充(围框(4,3),木板,0,2)",/闭合面/);
+bad("填充(围框(8,6),木板(.01,.01,.01))",/太多/);
+bad("多边框(2,1)",/边/);
+for(const n of [3,7,8,12]){
+  const expected=n*(2*Math.cos(Math.PI/n)-.08)**2*Math.tan(Math.PI/n);
+  for(const angle of [-45,0,30,90]){
+    const sawn=fill("旋转(多边框("+n+",2),33,25,11),木板(1.4,.1,.31),"+angle);
+    near(area(sawn),expected);
+    assert(sawn.every(p=>p.dims[0]<=.310001&&p.dims[1]<=1.400001&&p.dims[2]===.1));
+  }
+}
+const split="固定(围框(4,3),木板(.16,3,.16))";
+const firstFill="填充("+split+",木板(3,.1,.3),0,1)";
+const mixed=fill(firstFill+",玻璃,0,2");
+near(area(mixed),3.68*2.68);
+assert.equal(mixed.filter(p=>p.name==="玻璃").length,1);
+assert(mixed.every(p=>p.name===(p.infill.id===1?"木板":"玻璃")));
+const turned=fill("镜像("+firstFill+"),玻璃,0,1");
+near(area(turned),area(mixed));
+assert(turned.every(p=>p.name===(p.infill.id===1?"玻璃":"木板")));
+const replaced=fill(firstFill+",玻璃,0,1");
+assert.equal(replaced.length,1);
+near(area(replaced),1.84*2.68);
+for(const angle of [-45,0,45,90]){
+  const left=fill(split+",木板,"+angle+",1");
+  near(area(left),1.84*2.68);
+  near(env.GuestLang.bounds(left).center[0],-1);
+  const right=fill(split+",玻璃,"+angle+",2");
+  assert.equal(right.length,1);
+  near(env.GuestLang.bounds(right).center[0],1);
+  const opened=fill("围框(4,3),木板(4,.1,.3),"+angle+",0,移动(窗(1,.8),.2,1,0)");
+  near(area(opened),3.84*2.68-.8);
+}
+assert(cottage.parts.filter(p=>p.frame).length===18);
+assert(inserts(cottage).length>40&&cottage.parts.length<=320);
+assert.equal(env.GuestLang.fillCall(cottage.roots[0],cottage).name,"填充");
+assert(inserts(compile(examples["杏子小屋"].replace("板宽 = 0.35","板宽 = 0.25"))).length>inserts(cottage).length);
+const placed=land([{project:store.example("杏子小屋"),x:0,z:0,angle:70,scale:.8}]);
+near(area(inserts(placed)),area(inserts(cottage)));
 assert.equal(compile("门").parts.length,1);
 const old=store.upgrade({name:"旧屋",source:"main = 屋顶(4, 2)",seed:7});
 assert(compile(old.source).parts.some(p=>p.name==="瓦片"));
 assert.equal(store.upgrade(old).source,old.source);
-assert.equal(fieldsFor(cottage,0).map(x=>x.label).join(","),"屋瓦,宽度,进深");
+assert.equal(fieldsFor(cottage,0).map(x=>x.label).join(","),"屋瓦,宽度,进深,板宽");
 for(const index of [1,2,3,4])assert(!fieldsFor(cottage,index).some(f=>f.parent==="引用参数"));
 assert.equal(describe(cottage.roots[3]),"摆放一排花（玫瑰）");
 assert.match(describe(cottage.roots[4]),/一排.*花.*雪白/);

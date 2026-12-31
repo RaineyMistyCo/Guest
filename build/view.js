@@ -89,12 +89,14 @@
       scene.add(grid);
       scene.background=new T.Color("#d8ebe4");
     }
+    let layer="all";
     function set(next,root=null,fit=false) {
       parts=next;selected=root;
       if(grid)grid.position.y=Math.min(0,G.bounds(parts).min[1])-.012;
       clear?.();
-      clear=G.draw(scene,parts,root);
-      pieces=parts.map(p=>({p,inverse:G.matrix(p.m).invert()}));
+      const visible=layer==="all"?parts:parts.filter(p=>p.frame||layer==="infill"&&p.infill);
+      clear=G.draw(scene,visible,root);
+      pieces=visible.map(p=>({p,inverse:G.matrix(p.m).invert()}));
       if(fit)frame();
       paint();
     }
@@ -120,7 +122,21 @@
           const left=(min-x)/s,right=(min+p.dims[j]-x)/s;
           low=Math.max(low,Math.min(left,right));high=Math.min(high,Math.max(left,right));
         }
-        if(low<=high&&low<near){near=low;hit=p;}
+        if(low>high||low>=near)continue;
+        if(p.profile){
+          // Intersect the actual sawn faces, including notches next to windows.
+          for(const poly of p.profile){
+            let from=low,to=high;
+            for(let i=0;i<poly.length;i++){
+              const [x,y]=poly[i],[u,v]=poly[(i+1)%poly.length];
+              const dist=(u-x)*(a.y-y)-(v-y)*(a.x-x),speed=(u-x)*b.y-(v-y)*b.x;
+              if(Math.abs(speed)<1e-12){if(dist<0){to=-1;break;}}
+              else if(speed>0)from=Math.max(from,-dist/speed);
+              else to=Math.min(to,-dist/speed);
+            }
+            if(from<=to&&from<near){near=from;hit=p;}
+          }
+        }else {near=low;hit=p;}
       }
       return hit;
     }
@@ -177,6 +193,7 @@
     canvas.addEventListener("webglcontextrestored",resize);
     resize();
     return {events,set,scene,frame,paint,ground,zoom:changeZoom,top(){pitch=1.569;yaw=0;project();},
+      layer(name){layer=name;set(parts,selected);},
       focus(x,y,z){target.set(x,y,z);project();},
       select(root){if(root!==selected)set(parts,root);}
     };

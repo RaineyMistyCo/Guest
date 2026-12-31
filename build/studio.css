@@ -40,6 +40,26 @@ main {display:grid;grid-template-columns:minmax(0,1fr) clamp(350px,30vw,460px);o
 #viewbar button {padding:6px 11px}
 #plus,#minus {font:20px/1.1 system-ui}
 #previewActions {right:18px;top:18px}
+#layers {top:18px;left:50%;transform:translateX(-50%);gap:1px}
+#layers button {padding:7px 11px;font-size:13px}
+#layers:not([hidden]) ~ .tips {display:none}
+#fill,#inspector .accent {background:var(--green);color:white}
+#inspector .fillChooser {display:grid;gap:10px;padding:10px 0}
+#inspector .fillChooser button[aria-pressed=true] {background:var(--mint);color:var(--green)}
+#inspector .fillChooser select {max-width:170px;font:inherit;color:inherit;background:var(--soft);padding:6px;border:0;border-radius:9px}
+#fillInfo {color:var(--green);font-size:13px}
+#fillInfo.error {color:#943922}
+@media(max-width:1120px){
+  #layers {top:70px}
+}
+@media(max-width:900px),(max-height:600px){
+  #layers {top:6px;left:auto;right:75px;transform:none;padding:1px}
+  #layers button {font-size:12px;padding:6px 7px}
+  #viewbar:has(~ #layers:not([hidden])) #minus,#viewbar:has(~ #layers:not([hidden])) #plus {display:none}
+}
+@media(max-width:360px),(max-height:600px) and (orientation:landscape){
+  #layers {top:42px;right:6px}
+}
 #test {color:var(--green)}
 .tips {position:absolute;top:30px;left:54%;transform:translateX(-50%);pointer-events:none;white-space:nowrap;
   background:#fffdf5bf;padding:3px 12px;border-radius:12px}

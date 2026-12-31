@@ -38,6 +38,9 @@
   for(const dir of ["上","下","左","右","前","后","种植"]) op(dir,"基准 物 间距",2);
   op("裁切","板 宽 高 深"); op("开孔","板 宽 高 横偏移 底高",3);
   op("弯曲","板 拱高"); op("染色","物 颜色");
+  op("围框","宽 高 起拱 梁厚 颜色",2);
+  op("多边框","边数 半径 梁厚 颜色",2);
+  op("填充","框架 板 铺设角度 区域 门窗",2);
   op("一排","物 数量 间距",2); op("环绕","物 数量 半径 朝外",3);
   op("阵列","物 列数 行数 列距 行距",3); op("散布","物 数量 宽 深");
   op("上四角","基准 物 内缩",2); op("下四角","基准 物 内缩",2);
@@ -68,8 +71,16 @@
   function bounds(parts) {
     if(!parts.length) return {min:[0,0,0],max:[0,0,0],center:[0,0,0],size:[0,0,0]};
     const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
-    for(const {m,dims:[w,h,d]} of parts) {
+    for(const {m,dims:[w,h,d],profile} of parts) {
       for(let i=0;i<3;i++) {
+        if(profile){
+          const j=i*4,side=Math.abs(m[j+2])*d/2;
+          for(const poly of profile)for(const [x,y] of poly){
+            const v=m[j]*x+m[j+1]*y+m[j+3];
+            min[i]=Math.min(min[i],v-side);max[i]=Math.max(max[i],v+side);
+          }
+          continue;
+        }
         const j=i*4, mid=m[j+3]+m[j+1]*h/2;
         const half=(Math.abs(m[j])*w+Math.abs(m[j+1])*h+Math.abs(m[j+2])*d)/2;
         min[i]=Math.min(min[i],mid-half);
@@ -109,7 +120,7 @@
     }
     for(const def of defs.values()) check(def);
 
-    let state=seed>>>0, cost=0,work=0,group=0;
+    let state=seed>>>0, cost=0,work=0,group=0,fillWork=0;
     function random() {
       state=(Math.imul(1664525,state)+1013904223)>>>0;
       return state/4294967296;
@@ -184,6 +195,12 @@
         return Math.sqrt(x);
       }
       if(name==="最小"||name==="最大")return (name==="最小"?Math.min:Math.max)(...args.map((_,i)=>num(i)));
+      if(name==="围框"||name==="多边框"){
+        const regular=name==="多边框",i=regular?2:3;
+        const frame=G.frame(regular,num(0),num(1),regular?0:num(2,0),num(i,.16),num(i+1,1),error);
+        const joint=++group;
+        return frame.map(p=>({...p,source:node.start,joint}));
+      }
       if(name==="组合"||name==="固定"){
         const result=args.flatMap((_,i)=>obj(i));
         if(name==="组合")return result;
@@ -211,6 +228,14 @@
         return result;
       }
       const parts=obj(0);
+      if(name==="填充"){
+        const stock=obj(1),angle=num(2,0),region=num(3,0),fixtures=args[4]?obj(4):[];
+        const filled=G.infill(parts,stock,angle,region,fixtures,error,steps=>{
+          if((fillWork+=steps)>400000)error("填充计算太多，请减少框架或分格");
+        });
+        const joint=++group;
+        return filled.map(p=>({...p,joint,source:node.start}));
+      }
       if(name==="锚定")return parts.map(p=>({...p,anchor:true}));
       if(name==="染色"){
         const hue=num(1);
@@ -227,7 +252,7 @@
       }
       if(["开孔","裁切","弯曲"].includes(name)){
         const p=parts[0];
-        if(parts.length!==1||!["木板","玻璃","砖"].includes(p.name)||p.bend)error(name+" 需要单块平直板材或砖");
+        if(parts.length!==1||!["木板","玻璃","砖"].includes(p.name)||p.bend||p.profile)error(name+" 需要单块平直板材或砖");
         const [w,h,d]=p.dims;
         if(name==="弯曲"){
           const bend=num(1);
