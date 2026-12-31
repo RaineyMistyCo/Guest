@@ -17,7 +17,7 @@
 
 [角色工作台](./character/index.html) 独立保留，可直接打开本地文件换装和调整体型。三维预览需要支持 WebGL 2 的浏览器。
 
-[v1 语言手册](./build/LANGUAGE.md) 收录当前可运行的写法。下一版的[生成式语言规范草案](./GENERATIVE-DESIGN.md) 定义了[几何约束](./GENERATIVE-DESIGN.md#s6)、[拖动与源码改写](./GENERATIVE-DESIGN.md#s9)及[一致性检验](./GENERATIVE-DESIGN.md#s12)，尚未实装。
+[v1 语言手册](./build/LANGUAGE.md) 收录当前可运行的写法。[生成式语言规范草案 0.2](./GENERATIVE-DESIGN.md) 区分[语言核心](./GENERATIVE-DESIGN.md#s2)、[底层接口](./GENERATIVE-DESIGN.md#s4)与[可用 Guest 编写的官方工具](./GENERATIVE-DESIGN.md#s6)，另列[编辑器契约](./GENERATIVE-DESIGN.md#s9)和[一致性检验](./GENERATIVE-DESIGN.md#s10)。草案尚未实装。
 
 运行 `node tests/build.cjs` 检查语言、示例、几何和土地。可选浏览器测试 `node tests/studio.cjs` 需要本机可用的 Playwright 和 Chromium，或设置 `EDGE_PATH` 指向 Edge 可执行文件。测试使用独立浏览器上下文，不写入个人作品集。
 
