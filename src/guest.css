@@ -1,0 +1,73 @@
+:root {
+  --edge: clamp(16px, 3vw, 38px);
+  --paper: #fffbed;
+  --ink: #215454;
+}
+body { margin: 0; background: #72c8ce; }
+main { position: fixed; inset: 0; background: linear-gradient(#53b8ca, #83ded3); }
+canvas { display: block; width: 100%; height: 100%; }
+header {
+  position: fixed;
+  top: max(var(--edge), env(safe-area-inset-top));
+  left: max(var(--edge), env(safe-area-inset-left));
+  right: max(var(--edge), env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+h1 {
+  display: flex;
+  align-items: center;
+  color: var(--paper);
+  font: bold clamp(35px, 4vw, 50px)/1 Georgia, serif;
+  letter-spacing: -.05em;
+  margin: 0;
+  filter: drop-shadow(0 3px 0 #22788999) drop-shadow(0 3px 8px #20595f40);
+}
+h1 span { color: #ffcc67; }
+h1 svg { width: 1.1em; margin-right: .22em; }
+details { position: relative; pointer-events: auto; color: var(--ink); }
+summary, nav, footer {
+  background: var(--paper);
+  box-shadow: 0 3px 0 #327e8438, 0 6px 20px #18677726;
+}
+summary {
+  list-style: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+summary::-webkit-details-marker { display: none; }
+summary svg { width: 23px; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+nav {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  width: 170px;
+  padding: 7px;
+  border-radius: 20px;
+  font: 600 15px system-ui, sans-serif;
+}
+nav a, nav label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 14px;
+  cursor: pointer;
+}
+nav input { margin: 0; width: 18px; height: 18px; accent-color: #28766e; }
+nav a:hover, nav label:hover, summary:hover { background: #e6f4dc; }
+footer {
+  position: fixed;
+  left: max(var(--edge), env(safe-area-inset-left));
+  bottom: max(var(--edge), env(safe-area-inset-bottom));
+  border-radius: 30px;
+  padding: 7px 15px 7px 10px;
+}

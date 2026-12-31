@@ -1,6 +1,8 @@
 # Guest
 
-打开 [角色工作台](./character/index.html) 换装和调整体型，也可以从 [Guest 首页](./index.html) 进入。工作台需要支持 WebGL 2 的浏览器，可直接打开本地文件。
+[Guest 首页](./index.html) 以 45° 斜俯视角展示海面。右上角菜单可开关海面动效或返回 Hall。系统偏好减少动态效果时，海面默认静止。
+
+[角色工作台](./character/index.html) 独立保留，可直接打开本地文件换装和调整体型。三维预览需要支持 WebGL 2 的浏览器。
 
 [生成式设计](./GENERATIVE-DESIGN.md) 记录下一阶段的建造与分享设想。
 

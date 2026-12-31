@@ -2,23 +2,38 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Guest</title>
-    <style>
-      body { margin: 0; background: #f6f5ee; }
-      main { display: grid; justify-items: center; align-content: center; gap: 24px; min-height: 75vh; }
-      h1 { margin: 0; color: #35493e; font: bold 56px Georgia, serif; letter-spacing: -2px; }
-      h1 span { color: #c88b63; }
-      main a { padding: 12px 26px; border-radius: 12px; background: #496a51; color: white; font: 16px system-ui; text-decoration: none; }
-      main a:hover { background: #35493e; }
-    </style>
+    <link rel="stylesheet" href="./src/guest.css" />
+    <script defer src="./vendor/three.min.js"></script>
+    <script defer src="./src/guest.js"></script>
+    <script defer src="./src/sea.js"></script>
   </head>
   <body>
-    <main>
-      <h1>Guest<span>.</span></h1>
-      <a href="./character/index.html">进入角色工作台</a>
-    </main>
+    <main aria-label="Guest 海面"><canvas aria-hidden="true"></canvas></main>
+    <header>
+      <h1>
+        <svg viewBox="0 0 52 48" aria-hidden="true">
+          <circle cx="35" cy="12" r="8" fill="#ffbe56"/>
+          <path d="M9 29 23 5v24zM27 14l13 15H27z" fill="#fff9dd"/>
+          <path d="M5 32h42l-8 9H14z" fill="#f68a57"/>
+          <path d="M3 42q6 4 12 0t12 0t12 0t10 0" fill="none" stroke="#fff9dd" stroke-linecap="round" stroke-width="4"/>
+        </svg>
+        Guest<span>.</span>
+      </h1>
+      <details>
+        <summary aria-label="菜单">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+        </summary>
+        <nav aria-label="Guest 菜单">
+          <label>海面动效<input type="checkbox" id="waves" checked /></label>
+          <a href="https://www.raineymisty.com/">返回 Hall <span aria-hidden="true">↗</span></a>
+        </nav>
+      </details>
+    </header>
+    <footer>
     <span class="construction" data-estate-member>Under Construction</span>
     <script async src="https://estate.raineymisty.com/member.js" referrerpolicy="no-referrer"></script>
+    </footer>
   </body>
 </html>
