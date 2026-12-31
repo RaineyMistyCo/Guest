@@ -60,10 +60,7 @@
       if(!w||!h)return;
       aspect=w/h;
       if(!island) {
-        const bottom=h-document.getElementById("materials").offsetTop;
-        const top=document.getElementById("viewbar").offsetTop+document.getElementById("viewbar").offsetHeight;
-        centerOffset=(bottom-top)/h;
-        usable=Math.max(.3,1-(top+bottom)/h);
+        usable=Math.max(.55,1-98/h);
       }
       renderer.setPixelRatio(Math.min(2,devicePixelRatio));
       renderer.setSize(w,h,false);
@@ -91,14 +88,12 @@
       scene.add(grid);
       scene.background=new T.Color("#d8ebe4");
     }
-    let layer="all";
     function set(next,root=null,fit=false) {
       parts=next;selected=root;
       if(grid)grid.position.y=Math.min(0,G.bounds(parts).min[1])-.012;
       clear?.();
-      const visible=layer==="all"?parts:parts.filter(p=>p.frame||layer==="infill"&&p.infill);
-      clear=G.draw(scene,visible,root);
-      pieces=visible.map(p=>({p,inverse:G.matrix(p.m).invert()}));
+      clear=G.draw(scene,parts,root);
+      pieces=parts.map(p=>({p,inverse:G.matrix(p.m).invert()}));
       if(fit)frame();
       paint();
     }
@@ -198,7 +193,6 @@
     canvas.addEventListener("webglcontextrestored",resize);
     resize();
     return {events,set,scene,frame,paint,ground,zoom:changeZoom,top(){pitch=1.569;yaw=0;project();},
-      layer(name){layer=name;set(parts,selected);},
       focus(x,y,z){target.set(x,y,z);project();},
       select(root){if(root!==selected)set(parts,root);}
     };

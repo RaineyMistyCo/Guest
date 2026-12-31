@@ -165,7 +165,7 @@
           put(key,color,0,height/2,0,w,height,d);
           break;
         }
-        case "柱": pole(color,0,h/2,0,w,h,d);break;
+        case "柱": put(part.substance==="玻璃"?"glassPole":"pole",color,0,h/2,0,w,h,d);break;
         case "瓦片": put("tile",color,0,h/2,0,w,h,d);break;
         case "窗":
           box(color,0,h*.5,0,w,h,d*.65);
@@ -233,7 +233,7 @@
     for(const [key,items] of batches){
       const glass=key.startsWith("glass");
       const mat=new T.MeshStandardMaterial({roughness:.88,side:2,transparent:glass,opacity:glass?.53:1});
-      const mesh=new T.InstancedMesh(special.get(key)||shapes[key]||shapes.box,mat,items.length);
+      const mesh=new T.InstancedMesh(special.get(key)||shapes[key==="glassPole"?"pole":key]||shapes.box,mat,items.length);
       items.forEach(([m,c],i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,c);});
       mesh.receiveShadow=true;
       mesh.castShadow=!glass;

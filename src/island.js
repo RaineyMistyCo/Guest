@@ -26,7 +26,7 @@
     layer(.06,-.13,.12,"#cd9e59");
     layer(0,0,.16,"#a9ce68");
 
-    // The garden itself uses the same pieces and compiler as player projects.
+    // The existing garden is a v1 project too.
     let seed=1834;
     const random=()=>((seed=Math.imul(seed,1664525)+1013904223|0)>>>0)/4294967296;
     const round=x=>Number(x.toFixed(3));
@@ -59,7 +59,7 @@
       put("木板(2.56,0.13,0.1)",s*3.35,7.04,.41);
       for(let j=0;j<12;j++)put("花(0.66,"+(j%3?"雪白":"蜂蜜")+")",s*(2+random()*2.5),7.2+random()*.65);
     }
-    G.draw(scene,G.compile("组合("+items.join(",")+")").parts);
+    G.draw(scene,(G.v1??G).compile("组合("+items.join(",")+")").parts);
 
     const patches=[];
     const spot=(x,z,w,d,y,color)=>patches.push({x,z,w,d,y,color});
@@ -90,30 +90,32 @@
   // No name resolution between projects and no duplicate bindings.
   function land(slots,cache=new Map()){
     if(slots.length>40)throw Error("这座岛最多放置 40 份作品");
-    const imports=new Map(),calls=[];
-    // Rotated boards can leave a centre just off zero. Guest number
-    // literals use decimal notation, whereas String(1e-16) contains an e.
-    const decimal=v=>Math.abs(v)<1e-6?v.toFixed(12):String(v);
+    const parts=[],roots=[],contacts=[];
     slots.forEach((slot,i)=>{
       const {project,x,z,angle,scale}=slot;
       if(!G.store.valid(project)||![x,z,angle,scale].every(Number.isFinite)||scale<=0||scale>10)
         throw Error("作品数据无效");
-      const key=project.seed+"|"+project.source;
+      const key=(project.version??1)+"|"+project.seed+"|"+project.source;
       let model=cache.get(key);
       if(!model){
-        model=G.compile(project.source,project.seed);
+        model=G.compileProject?G.compileProject(project):G.compile(project.source,project.seed);
         if(cache.size>=40)cache.clear();
         cache.set(key,model);
       }
-      const fn="作品"+i;
-      imports.set(fn,model.parts);
-      const [cx,,cz]=model.box.center;
-      const y=model.box.min[1];
-      const origin=[-cx,-y,-cz].map(decimal).join(", ");
-      const pose=[x,0,z,angle].map(decimal).join(", ");
-      calls.push("摆放(缩放(移动("+fn+"(), "+origin+"), "+decimal(scale)+"), "+pose+")");
+      const [cx,,cz]=model.box.center,first=parts.length;
+      const pose=G.multiply(G.shift(x,0,z),G.rotation(angle));
+      // Keep the local ground and deliberate offsets (including suspended
+      // pieces). Only the original v1 format used bottom-centred placement.
+      const pivot=project.version==="0.3"?G.shift():G.shift(-cx,-model.box.min[1],-cz);
+      const origin=G.multiply(G.scale(scale,scale,scale),pivot);
+      roots.push({start:i});
+      for(const p of G.transform(model.parts,G.multiply(pose,origin))){
+        if(p.joint)p.joint=i+":"+p.joint;
+        parts.push({...p,id:parts.length,root:i});
+      }
+      for(const [a,b] of model.contacts??[])contacts.push([a+first,b+first]);
     });
-    return G.compile("main = 组合("+calls.join(", ")+")",1,imports);
+    return {parts,box:G.bounds(parts),roots,contacts};
   }
   Object.assign(G,{land,landscape,inside});
 })();

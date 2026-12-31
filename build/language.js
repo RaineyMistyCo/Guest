@@ -1,120 +1,163 @@
-/* Guest 1 — expressions are data. Source ranges are UTF-16 offsets, as in a textarea. */
+/* Guest 0.3. Standalone grammar, UTF-16 source spans, no host evaluation. */
 (() => {
   "use strict";
   class Diagnostic extends Error {
-    constructor(source, at, text) {
-      super(text);
+    constructor(source, at, message) {
+      super(message);
+      this.name = "Diagnostic";
       this.at = at;
       const lines = source.slice(0, at).split("\n");
       this.line = lines.length;
       this.column = lines.at(-1).length + 1;
     }
   }
-
+  const words = new Set(["在","沿","铺","贴"]);
+  const punctuation = {"，":",","（":"(","）":")","。":".","．":".","＝":"=","＋":"+","－":"-","×":"*","÷":"/","；":";","｛":"{","｝":"}"};
+  const prec = new Map([["+",2],["-",2],["*",3],["/",3],...[...words].map(k=>[k,1])]);
+  const isID = s => /^[\p{L}_][\p{L}\p{N}_]*$/u.test(s);
   function parse(source) {
-    const fail = (at, text) => { throw new Diagnostic(source, at, text); };
-    if (typeof source !== "string" || source.length > 32000) fail(0, "源码限 32,000 字");
-    const tokens = [];
-    const pattern = /[ \t\r]+|\/\/[^\n]*|#[^\n]*|\d+(?:\.\d*)?|\.\d+|[\p{L}_][\p{L}\p{N}_]*|./gsu;
-    const map = {"，":",","（":"(","）":")","＝":"=","＋":"+","－":"-","×":"*","÷":"/","；":";"};
-    let level = 0;
-    for (const m of source.matchAll(pattern)) {
-      const text = m[0], start = m.index;
-      if (/^[ \t\r#]|^\/\//.test(text)) continue;
-      let value = Object.hasOwn(map, text) ? map[text] : text;
-      if (value === "(") level++;
-      if (value === ")" && --level < 0) fail(start, "多了一个右括号");
-      if (value === "\n") {
-        if (level || ["=",",","+","-","*","/"].includes(tokens.at(-1)?.value)) continue;
-        value = ";";
+    const fail = (at,text) => { throw new Diagnostic(source,at,text); };
+    if(typeof source!=="string" || source.length>32000) fail(0,"源码上限为 32,000 字");
+    const tokens=[];
+    let depth=0;
+    const pattern=/[ \t\r]+|\/\/[^\n]*|#[^\n]*|\d+(?:\.\d+)?|\.\d+|[\p{L}_][\p{L}\p{N}_]*|./gsu;
+    for(const m of source.matchAll(pattern)){
+      const raw=m[0], start=m.index;
+      if(/^[ \t\r#]|^\/\//.test(raw))continue;
+      let value=Object.hasOwn(punctuation,raw)?punctuation[raw]:raw;
+      if(value==="(")depth++;
+      if(value===")" && --depth<0)fail(start,"多了右括号");
+      if(value==="\n"){
+        const last=tokens.at(-1)?.value;
+        if(depth||last==="="||prec.has(last))continue;
+        value=";";
       }
-      tokens.push({value,start,end:start+text.length});
+      tokens.push({value,start,end:start+raw.length});
     }
     tokens.push({value:"",start:source.length,end:source.length});
-    const defs = new Map();
-    let pos = 0;
-    const peek = () => tokens[pos];
-    function take(value) {
-      if (peek().value !== value) fail(peek().start, "这里需要 “"+value+"”");
-      return tokens[pos++];
+    let pos=0;
+    const peek=(i=0)=>tokens[pos+i], at=x=>peek().value===x;
+    const take=()=>tokens[pos++];
+    const need=x=>{
+      if(!at(x))fail(peek().start,"这里需要 “"+x+"”");
+      return take();
+    };
+    const skip=()=>{while(at(";"))take();};
+    const identifier=()=>{
+      const t=peek();
+      if(!isID(t.value)||words.has(t.value)||t.value==="返回")fail(t.start,"这里需要一个名称");
+      return take();
+    };
+    function list(read){
+      need("(");
+      const items=[];
+      while(!at(")")){
+        items.push(read());
+        if(!at(","))break;
+        take();
+      }
+      need(")");
+      return items;
     }
-    const prec = {"+":1,"-":1,"*":2,"/":2};
-    function expression(depth=0, priority=0) {
-      if (depth > 52) fail(peek().start,"表达式嵌套过深");
-      const token = peek(), {start,value} = token;
+    function expression(level=0,min=0){
+      if(level>72)fail(peek().start,"表达式嵌套过深");
       let node;
-      if (/^[\d.]/.test(value) && Number.isFinite(+value)) {
-        pos++;
-        node = {kind:"number",start,end:token.end,value:+value};
-      } else if (/^[\p{L}_]/u.test(value)) {
-        pos++;
-        const args = [];
-        let end = token.end;
-        if (peek().value === "(") {
-          pos++;
-          while (peek().value !== ")") {
-            args.push(expression(depth+1));
-            if (peek().value !== ",") break;
-            pos++;
-          }
-          end = take(")").end;
-        }
-        node = {kind:"call",name:value,start,end,args};
-      } else if (value === "(") {
-        pos++;
-        node = {kind:"group",start,args:[expression(depth+1)],end:take(")").end};
-      } else if (value === "-" || value === "+") {
-        pos++;
-        const child = expression(depth+1,3);
-        node = child.kind === "number" ?
-          {...child,start,value:value==="-" ? -child.value : child.value} :
-          {kind:"op",name:value,start,end:child.end,args:[child]};
-      } else fail(start,"需要数值、物质或函数");
+      const {value,start}=peek();
+      if(at("(")){
+        take();
+        const inner=expression(level+1);
+        node={kind:"group",inner,start,end:need(")").end};
+      }else if(at("+")||at("-")){
+        take();
+        const inner=expression(level+1,4);
+        node={kind:"sign",op:value,inner,start,end:inner.end};
+      }else if(/^[\d.]/.test(value)&&Number.isFinite(Number(value))){
+        node={kind:"number",start,end:take().end,value:Number(value)};
+      }else {
+        const id=identifier(), explicit=at("(");
+        let named=false;
+        const args=explicit?list(()=>{
+          const argStart=peek().start;
+          let key;
+          if(isID(peek().value)&&peek(1)?.value==="="){
+            key=identifier().value;need("=");named=true;
+          }else if(named)fail(argStart,"位置参数应写在具名参数之前");
+          return {key,start:argStart,expr:expression(level+1)};
+        }):[];
+        node={kind:"call",start,name:id.value,explicit,args,end:tokens[pos-1].end};
+      }
       let chain=0;
-      while (Object.hasOwn(prec,peek().value) && prec[peek().value]>priority) {
-        if (++chain>64) fail(start,"计算太长，请拆成几个定义");
-        const op = tokens[pos++].value;
-        const right = expression(depth+1,prec[op]);
-        node = {kind:"op",name:op,start,end:right.end,args:[node,right]};
+      while(at(".")||prec.get(peek().value)>min){
+        if(++chain>96)fail(start,"表达式过长，请为中间结果命名");
+        if(at(".")){
+          take();
+          const key=identifier();
+          node={kind:"field",start,at:key.start,base:node,key:key.value,end:key.end};
+        }else{
+          const op=take(), right=expression(level+1,prec.get(op.value));
+          if(words.has(op.value)&&[node,right].some(n=>n.kind==="binary"&&prec.get(n.op)<=2))
+            fail(op.start,"空间词两侧的组合、扣除或其他空间声明请加括号");
+          node={kind:"binary",op:op.value,at:op.start,start,left:node,right,end:right.end};
+        }
       }
       return node;
     }
-    while (peek().value) {
-      if (peek().value === ";") { pos++; continue; }
-      let body=expression(), name="main", params=[];
-      const start=body.start;
-      if (peek().value === "=") {
-        if (body.kind!=="call") fail(start,"等号左边需要名称");
-        name=body.name;
-        for (const p of body.args) {
-          if (p.kind!=="call" || p.args.length || params.includes(p.name)) fail(p.start,"参数必须是不同的名字");
-          params.push(p.name);
+    function binding(local=false){
+      const {value:name,start}=identifier(), fn=at("(");
+      if(local&&fn)fail(start,"局部定义只能绑定结果");
+      const locals=new Map(), names=new Set();
+      let optional=false;
+      const params=fn?list(()=>{
+        const t=identifier();
+        if(names.has(t.value))fail(t.start,"参数重名 "+t.value);
+        names.add(t.value);
+        let fallback;
+        if(at("=")){take();fallback=expression();optional=true;}
+        else if(optional)fail(t.start,"有默认值的参数放在最后");
+        return {name:t.value,start:t.start,fallback};
+      }):[];
+      need("=");
+      let body;
+      if(at("{")){
+        if(!fn)fail(start,"只有函数可以使用定义块");
+        take();skip();
+        while(!at("返回")){
+          if(at("}")||at(""))fail(peek().start,"函数需要 返回(结果)");
+          const d=binding(true);
+          if(names.has(d.name))fail(d.start,"局部名字重复 "+d.name);
+          names.add(d.name);locals.set(d.name,d);
+          need(";");skip();
         }
-        pos++;
-        body=expression();
-      }
-      if (defs.has(name)) fail(start,"重复定义 "+name);
-      if (peek().value && peek().value!==";") fail(peek().start,"定义之间需要换行，参数之间需要逗号");
-      defs.set(name,{name,start,params,body,end:body.end});
+        take();need("(");body=expression();need(")");skip();need("}");
+      }else body=expression();
+      return {name,start,fn,params,locals,body,end:tokens[pos-1].end};
     }
-    if (!defs.has("main")) fail(source.length,"加一行 main = 你的作品");
-    if (defs.get("main").params.length) fail(defs.get("main").start,"main 不接受参数");
-    return {source,defs,fail};
+    const defs=new Map();
+    skip();
+    while(!at("")){
+      const d=binding();
+      if(defs.has(d.name))fail(d.start,"重复定义 "+d.name);
+      if(d.name==="main"&&d.fn)fail(d.start,"用 main = 成品 指定入口");
+      defs.set(d.name,d);
+      if(!at("")&&!at(";"))fail(peek().start,"声明之间需要换行，空间词两侧请留空格");
+      skip();
+    }
+    return {source,defs,fail,tokens};
   }
 
-  function walk(node, visit, depth=0) {
-    visit(node,depth);
-    for (const arg of node.args || []) walk(arg,visit,depth+1);
+  function walk(n,visit){
+    if(!n)return;
+    visit(n);
+    if(n.args)for(const {expr} of n.args)walk(expr,visit);
+    for(const child of [n.inner,n.base,n.left,n.right])if(child)walk(child,visit);
   }
-  // Apply simultaneous source edits without normalizing comments or whitespace.
-  function patch(source, edits) {
-    let boundary=source.length;
-    for (const [node,text] of edits.slice().sort((a,b)=>b[0].start-a[0].start)) {
-      if (node.end>boundary) throw Error("编辑范围重叠");
-      source=source.slice(0,node.start)+text+source.slice(node.end);
-      boundary=node.start;
+  function patch(source,edits){
+    let stop=source.length;
+    for(const [{start,end},text] of edits.slice().sort(([a],[b])=>b.start-a.start)){
+      if(start<0||end>stop||end<start)throw Error("重叠的源码修改");
+      source=source.slice(0,start)+text+source.slice(end);stop=start;
     }
     return source;
   }
-  window.GuestLang={Diagnostic,parse,walk,patch};
+  window.GuestLang={version:"0.3",v1:window.GuestLang,Diagnostic,parse,walk,patch};
 })();

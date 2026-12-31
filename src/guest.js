@@ -149,7 +149,7 @@
   if(copy!==undefined){
     if(copy&&!loadError){
       try{
-        const model=G.compile(copy.source,copy.seed);
+        const model=G.compileProject(copy);
         if(!model.parts.length)throw Error("空作品");
         const index=slots.findIndex(s=>s.id&&s.id===copy.placement);
         delete copy.placement;

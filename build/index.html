@@ -5,20 +5,28 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>建造室 · Guest</title>
   <link rel="icon" type="image/svg+xml" href="../favicon.svg">
-  <link rel="stylesheet" href="studio.css?v=roof3">
+  <link rel="stylesheet" href="studio.css?v=03">
   <script defer src="../vendor/three.min.js"></script>
-  <script defer src="language.js"></script>
-  <script defer src="compiler.js?v=roof3"></script>
-  <script defer src="infill.js"></script>
-  <script defer src="spatial.js?v=roof3"></script>
-  <script defer src="editing.js?v=roof3"></script>
-  <script defer src="chips.js"></script>
-  <script defer src="examples.js?v=roof3"></script>
-  <script defer src="library.js"></script>
-  <script defer src="objects.js"></script>
-  <script defer src="view.js"></script>
-  <script defer src="guides.js"></script>
-  <script defer src="studio.js?v=roof3"></script>
+  <script defer src="v1/language.js?v=03"></script>
+  <script defer src="v1/compiler.js?v=03"></script>
+  <script defer src="v1/infill.js?v=03"></script>
+  <script defer src="v1/spatial.js?v=03"></script>
+  <script defer src="v1/examples.js?v=03"></script>
+  <script defer src="v1/library.js?v=03"></script>
+  <script defer src="language.js?v=03"></script>
+  <script defer src="geometry.js?v=03"></script>
+  <script defer src="cut.js?v=03"></script>
+  <script defer src="matter.js?v=03"></script>
+  <script defer src="layout.js?v=03"></script>
+  <script defer src="relations.js?v=03"></script>
+  <script defer src="compiler.js?v=03"></script>
+  <script defer src="examples.js?v=03"></script>
+  <script defer src="library.js?v=03"></script>
+  <script defer src="objects.js?v=03"></script>
+  <script defer src="view.js?v=03"></script>
+  <script defer src="guides.js?v=03"></script>
+  <script defer src="editing.js?v=03"></script>
+  <script defer src="studio.js?v=03"></script>
 </head>
 <body>
   <header>
@@ -26,7 +34,7 @@
       <svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
       <img src="../favicon.svg" alt=""><strong>建造室</strong>
     </a>
-    <div class="title"><input id="title" maxlength="28" aria-label="作品名"><span id="saved"></span></div>
+    <div class="title"><input id="title" maxlength="48" aria-label="作品名"><span id="saved"></span></div>
     <div class="row">
       <button id="library">作品集</button>
       <button id="save" title="保存作品 Ctrl+S">保存</button>
@@ -34,76 +42,30 @@
     </div>
   </header>
   <main>
-    <section id="viewport" aria-label="三维预览">
-      <canvas id="scene" aria-label="拖动旋转，滚轮或双指缩放，右键拖动平移"></canvas>
-      <canvas id="axes" aria-label="右手坐标系，X 宽、Y 高、Z 深"></canvas>
-      <div id="viewbar" class="row float">
-        <button id="home" title="复位视角" aria-label="复位视角"><svg viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg></button>
-        <button id="top">俯视</button>
-        <button id="minus" aria-label="缩小">−</button><button id="plus" aria-label="放大">＋</button>
+    <section id="scene" aria-label="空间预览">
+      <canvas id="view" aria-label="拖动旋转，滚轮缩放，按住 Shift 拖动平移"></canvas>
+      <canvas id="axes" aria-hidden="true"></canvas>
+      <div id="inspect">
+        <select id="entry" aria-label="单独查看"></select>
+        <span id="stats"></span>
       </div>
-      <div class="float" id="previewActions"><button id="test">▷ 试放</button></div>
-      <div class="float row" id="layers" hidden aria-label="查看建造步骤">
-        <button data-layer="frame">框架</button>
-        <button data-layer="infill">铺板</button>
-        <button data-layer="all" aria-pressed="true">成品</button>
-      </div>
-      <div class="tips" id="tips">拖动旋转 · 滚轮缩放 · 右键平移</div>
-      <div class="float" id="materials">
-        <div class="row" id="categories"></div>
-        <div id="shelf"></div>
+      <div id="viewbar">
+        <span>拖动旋转 · 滚轮缩放 · Shift 拖动平移</span>
+        <button id="reset">复位</button>
       </div>
     </section>
-    <aside>
-      <div class="row tabs">
-        <button id="visual" aria-pressed="true">搭建</button>
-        <button id="chips" aria-pressed="false">气泡</button>
-        <button id="code" aria-pressed="false">&lt;/&gt; 代码</button>
-        <div class="fill"></div>
-        <button id="undo" aria-label="撤销" title="撤销 Ctrl+Z">↶</button>
-        <button id="redo" aria-label="重做" title="重做 Ctrl+Y">↷</button>
-        <button id="guide" aria-label="语言手册" title="语言手册">?</button>
-      </div>
-      <div id="status" role="status"></div>
-      <label id="partView" hidden>单独看 <select id="part" aria-label="单独看部件"></select><span id="partCount"></span></label>
-      <div id="controls">
-        <div class="row section"><strong class="fill">作品结构</strong><button id="fill">填充</button><button id="group">组合成函数</button></div>
-        <div id="outline"></div>
-        <div id="inspector"></div>
-      </div>
-      <div id="formulas" hidden>
-        <div class="row spread section">
-          <select id="kind" aria-label="积木类别">
-            <option>变量与函数</option><option>空间操作</option><option>物质</option><option>颜色</option>
-          </select>
-          <button id="define">＋ 新变量</button>
+    <section id="editor" aria-label="源码">
+      <div class="row spread bar"><strong id="version"></strong><span id="position"></span></div>
+      <div id="paper">
+        <pre id="lines" aria-hidden="true"></pre>
+        <div id="sheet">
+          <pre id="ink" aria-hidden="true"></pre>
+          <textarea id="source" wrap="off" autocapitalize="off" autocomplete="off" spellcheck="false"
+            aria-label="作品源码" placeholder="main = 木板"></textarea>
         </div>
-        <div id="symbols"></div>
-        <div id="chipHint">点气泡选值，或把上方名称拖到参数上</div>
-        <div id="chipWorkspace">
-          <div id="expressions"></div>
-          <section id="arguments" aria-label="气泡参数" hidden></section>
-        </div>
-        <button id="append">＋ 添加到 main</button>
       </div>
-      <div id="editor" hidden>
-        <div class="row section"><button id="fold">折叠函数</button><span class="fill"></span><button id="format">整理代码</button><button id="run">运行 Ctrl ↵</button></div>
-        <div id="folded" hidden></div>
-        <div id="text">
-          <pre id="lines" aria-hidden="true"></pre>
-          <div id="buffer">
-            <pre id="highlight" aria-hidden="true"></pre>
-            <textarea aria-label="生成式源码" id="source" maxlength="32000" spellcheck="false" wrap="off" autocapitalize="off"></textarea>
-          </div>
-        </div>
-        <div id="suggestions" class="row"></div>
-        <div id="cursor"></div>
-      </div>
-      <div class="row tools">
-        <button id="random">⚄ 随机变化</button>
-        <button id="seed" title="只改变随机函数的种子"></button>
-      </div>
-    </aside>
+      <button id="status" aria-live="polite"></button>
+    </section>
   </main>
   <footer>
     <span class="construction" data-estate-member>Under Construction</span>
