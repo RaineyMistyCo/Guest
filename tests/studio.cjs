@@ -47,12 +47,17 @@ const {chromium}=require("playwright");
     await click('.entry:has-text("杏子小屋") button:text("打开")');
     assert(await source.isVisible());
     assert.equal(await source.inputValue(),examples["杏子小屋"]);
+    for(const [label,count] of [["地板",1],["仅立柱",4],["仅坡板",2],["屋架",7],["仅门",1],["仅窗",8]]){
+      await page.locator("#part").selectOption({label});
+      assert.equal(await page.locator("#partCount").innerText(),count+" 件");
+      assert.equal(await source.inputValue(),examples["杏子小屋"]);
+    }
     await click("#visual");
     await click('[data-layer="frame"]');
     await click('[data-layer="infill"]');
     assert.match(await page.locator("#inspector").innerText(),/自动裁切/);
     await click('#inspector button:text-is("查看填充")');
-    assert.match(await source.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),/^填充\(围框/);
+    assert.match(await source.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),/^填充\(屋架/);
     await click('[data-layer="all"]');
     await click("#visual");
     assert.equal(await page.locator("#inspector .swatch").count(),5);
@@ -88,6 +93,14 @@ const {chromium}=require("playwright");
     assert.equal(await source.inputValue(),beforeFill);
     await click("#library");
     await click('.entry:has-text("杏子小屋") button:text("打开")');
+    // A separate editing fixture exercises shared variables and garden roots.
+    await click("#code");
+    await source.fill(`屋瓦 = 赤陶
+宽度 = 4.5
+小屋 = 平铺(合脊(填充(围框(宽度, 2.75), 木板), 1.25), 染色(瓦片, 屋瓦))
+main = 组合(小屋, 摆放(树(1.1), -3, 0, -1), 灌木,
+  摆放(一排(花(0.9, 玫瑰), 4, 0.25), 1.75, 0, 2.25))`);
+    await click("#visual");
     await click("#outline .item:nth-child(2) button");
     assert.doesNotMatch(await page.locator("#inspector").innerText(),/屋瓦|宽度|进深/);
     await click("#outline .item:nth-child(4) button");

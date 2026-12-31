@@ -54,7 +54,7 @@
   op("取点","基准 位置",2);
   op("连板","起点 终点 板",2);
   op("跨接","起件 终件 板 起始位置 终止位置",2);
-  op("自动排列","基准 物 数量 离地高度",3);
+  op("自动排列","基准 物 数量 离地高度 朝向",3);
   op("平铺","基准 材料",2);
   op("合脊","支架 升高 出檐 板",2);
   op("围合","地板 前墙 右墙 后墙 左墙");
@@ -107,7 +107,7 @@
     return {min,max,center:min.map((v,i)=>(v+max[i])/2),size:max.map((v,i)=>v-min[i])};
   }
   const reserved=name=>materials.has(name)||ops.has(name)||Object.hasOwn(colors,name);
-  function compile(source,seed=1,imports=new Map()) {
+  function compile(source,seed=1,imports=new Map(),entry="main") {
     const {defs,fail}=G.parse(source);
     const checked=new Set(),stack=new Set();
     function check(def) {
@@ -258,7 +258,7 @@
       const parts=obj(0);
       if(name==="填充"){
         const stock=obj(1),angle=num(2,0),region=num(3,0),fixtures=args[4]?obj(4):[];
-        const filled=G.infill(parts,stock,angle,region,fixtures,error,charge);
+        const filled=G.fillStructure(parts,stock,angle,region,fixtures,error,charge);
         const joint=++group;
         return filled.map(p=>({...p,joint,source:node.start}));
       }
@@ -326,7 +326,9 @@
       }
       return value;
     }
-    const body=defs.get("main").body;
+    const target=defs.get(entry);
+    if(!target||target.params.length)fail(0,"请选择无需传参的部件");
+    const body=target.body;
     const roots=body.kind==="call"&&body.name==="组合"?body.args:[body];
     const parts=[];
     for(const root of roots){

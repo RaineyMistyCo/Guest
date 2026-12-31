@@ -19,6 +19,27 @@
     let node=result.roots[selected];
     if(!node)return [];
     const parts=result.parts.filter(p=>p.root===node.start);
+    // Follow the carrier through named steps. Edit the original literals,
+    // without making the author declare a second set of global parameters.
+    if(parts.some(p=>p.slab)&&parts.some(p=>p.infill)&&!fields.length){
+      const knobs=[];
+      function add(n,label,limits){
+        if(n&&isLiteral(n))knobs.push({n,key:"part."+n.start,label,limits,parent:"木板",role:limits?label:"颜色"});
+      }
+      let step=node;
+      while(step?.kind==="call"){
+        const def=result.defs.get(step.name);
+        if(def?.params.length)break;
+        if(step.name==="填充"&&step.args[1].name==="染色")add(step.args[1].args[1],"板色");
+        if(step.name==="合脊")add(step.args[1],"升高",[75,175,25]);
+        if(step.name==="木板"){
+          add(step.args[0],"宽度",[400,550,25]);
+          add(step.args[2],"进深",[300,450,25]);
+        }
+        step=def?def.body:step.args[0];
+      }
+      if(knobs.length)return knobs;
+    }
     // Keep the starter cottage's window bays, roof pitch and timber proportions
     // within the range designed for this recipe. Hand-written values stay exact.
     if(node.name==="小屋"&&parts.some(p=>p.slope)&&parts.some(p=>p.edge!==undefined)){

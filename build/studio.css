@@ -107,6 +107,8 @@ aside {display:flex;flex-direction:column;overflow:hidden;border-left:1px solid 
 #random {background:var(--yellow);padding-inline:18px}
 #seed {font:13px Consolas,monospace}
 #editor {min-height:0;flex:1;display:flex;flex-direction:column;padding:0 12px}
+#partView {padding:5px 12px 0;font-size:12px;color:var(--muted)}
+#part {max-width:60%;padding:5px 10px;margin:0 6px;border:0;border-radius:9px;background:var(--mint);font:inherit;color:var(--green)}
 #text {display:flex;min-height:0;flex:1;background:#f4f5ec;border-radius:12px;overflow:hidden}
 #buffer {flex:1;min-width:0;position:relative}
 #source,#lines,#highlight {font:14px/24px Consolas,"Microsoft YaHei",monospace;tab-size:2;margin:0;padding:10px 8px 36px;border:0}

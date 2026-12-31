@@ -92,7 +92,13 @@ const cottage=compile(examples["杏子小屋"]);
 assert(!materials.has("屋顶")&&materials.has("瓦片"));
 assert(cottage.parts.filter(p=>p.name==="瓦片").length>100);
 assert(!compile(examples["双坡瓦顶"]).parts.some(p=>p.name==="窗"));
-assert(cottage.defs.has("屋顶"));
+assert(!/围框|围合|前墙|右墙|左墙|后墙|侧墙|屋瓦/.test(cottage.source));
+const step=name=>compile(cottage.source,617,new Map(),name);
+assert.equal(step("地板").parts.length,1);
+assert.equal(step("柱架").parts.length,5);
+assert.equal(step("屋架").parts.length,7);
+assert.equal(step("开窗").parts.filter(p=>p.name==="窗").length,8);
+assert.equal(step("房身").parts.filter(p=>p.fixture).length,0);
 // Compare actual sawn areas, not the bounding boxes of sloping end cuts.
 const inserts=r=>r.parts.filter(p=>p.infill);
 const area=parts=>parts.reduce((total,p)=>total+p.profile.reduce((s,polygon)=>
@@ -141,20 +147,36 @@ for(const angle of [-45,0,45,90]){
   const opened=fill("围框(4,3),木板(4,.1,.3),"+angle+",0,移动(窗(1,.8),.2,1,0)");
   near(area(opened),3.84*2.68-.8);
 }
-assert(cottage.parts.filter(p=>p.frame).length===18);
+assert.equal(cottage.parts.filter(p=>p.frame).length,7);
+assert.equal(cottage.parts.filter(p=>p.upright).length,4);
+assert.equal(cottage.parts.filter(p=>p.name==="门").length,1);
+for(const i of [0,1,2,3]){
+  const panels=step("房身").parts.filter(p=>p.bay===i);
+  assert(panels.length);
+  const installed=cottage.parts.filter(p=>p.bay===i);
+  assert.equal(installed.filter(p=>p.name==="窗").length,2);
+  near(area(panels)-area(installed.filter(p=>p.infill)),2*.92*1.05+(i===0?1.02*1.86:0));
+}
+const tower="上四角(木板(5,.25,4),柱(.25,3))";
+const shell="填充(合脊("+tower+",1),木板)";
+assert.equal(compile("自动排列("+shell+",窗,1,1,后面)").parts.find(p=>p.name==="窗").bay,2);
+near(area(inserts(compile("旋转("+shell+",35)"))),area(inserts(compile("填充(旋转(合脊("+tower+",1),35),木板)"))));
+bad("填充("+tower+",木板)",/平面|闭合/);
+bad("合脊(上四角(木板(4,.25,3),柱,-1),1)",/柱脚/);
 assert(inserts(cottage).length>40&&cottage.parts.length<=320);
 assert.equal(env.GuestLang.fillCall(cottage.roots[0],cottage).name,"填充");
-assert(inserts(compile(examples["杏子小屋"].replace("板宽 = 0.35","板宽 = 0.25"))).length>inserts(cottage).length);
+assert(inserts(compile(cottage.source.replace("染色(木板, 奶油)","木板(2, 0.15, 0.25, 奶油)"))).length>inserts(cottage).length);
 const placed=land([{project:store.example("杏子小屋"),x:0,z:0,angle:70,scale:.8}]);
 near(area(inserts(placed)),area(inserts(cottage)));
 assert.equal(compile("门").parts.length,1);
 const old=store.upgrade({name:"旧屋",source:"main = 屋顶(4, 2)",seed:7});
 assert(compile(old.source).parts.some(p=>p.name==="瓦片"));
 assert.equal(store.upgrade(old).source,old.source);
-assert.equal(fieldsFor(cottage,0).map(x=>x.label).join(","),"屋瓦,宽度,进深,板宽,升高");
-for(const index of [1,2,3,4])assert(!fieldsFor(cottage,index).some(f=>f.parent==="引用参数"));
-assert.equal(describe(cottage.roots[3]),"摆放一排花（玫瑰）");
-assert.match(describe(cottage.roots[4]),/一排.*花.*雪白/);
+assert.equal(env.GuestLang.controlsFor(cottage,0).map(x=>x.label).join(","),"板色,升高,宽度,进深");
+const garden=compile("宽度=4\nmain=组合(木板(宽度),摆放(一排(花(0.9,玫瑰),4,0.25),2,0,2),摆放(一排(花(0.8,雪白),5,0.25),-2,0,2))");
+for(const index of [1,2])assert(!fieldsFor(garden,index).some(f=>f.parent==="引用参数"));
+assert.equal(describe(garden.roots[1]),"摆放一排花（玫瑰）");
+assert.match(describe(garden.roots[2]),/一排.*花.*雪白/);
 assert.equal(fieldsFor(compile("缩放(球, 1)"),0)[0].label,"整体倍率");
 assert.equal(fieldsFor(compile("宽=3\nf(宽)=木板(宽)\nmain=f(1)"),0).length,1);
 const row=compile("次数=4\nf(n)=一排(花,n)\ng(x)=f(x)\nmain=组合(g(次数), g(5))");
@@ -233,7 +255,7 @@ assert.equal(before.length,after.length);
 before.forEach((p,i)=>p.m.forEach((v,j)=>near(v,after[i].m[j])));
 assert(cottage.parts.filter(p=>p.slope).length===2);
 assert(!/反正切|平方根|0\.59|1\.68|2\.68/.test(examples["杏子小屋"]));
-assert(compile(examples["杏子小屋"].replace("宽度 = 4.5","宽度 = 5.25")).parts.length>cottage.parts.length);
+assert(compile(cottage.source.replace("木板(4.5","木板(5.25")).parts.length>cottage.parts.length);
 bad("跨接(柱,柱)",/太近/);
 bad("粘合(木板,木板,居中)",/面/);
 bad("自动排列("+wall+",窗,10,1)",/放不下/);

@@ -27,7 +27,10 @@
     const infill=body.every(p=>p.frame||p.infill)&&body.find(p=>p.infill);
     const ref=body.length===1?body[0]:infill;
     if(!ref)return {parts,back:shift()};
-    const m=infill?multiply(ref.m,rotation(-ref.infill.angle,2)):ref.m,o=pos(m,0,0,0);
+    return coordinates(parts,infill?multiply(ref.m,rotation(-ref.infill.angle,2)):ref.m);
+  }
+  function coordinates(parts,m){
+    const o=pos(m,0,0,0);
     const axes=[0,1,2].map(i=>unit(axis(m,i)));
     const toLocal=axes.flatMap(v=>[...v,-dot(v,o)]);
     return {parts:transform(parts,toLocal),back:basis(...axes,o)};
@@ -176,13 +179,88 @@
     });
     return out;
   }
+  // Four upright supports must occupy the four distinct corners of a
+  // rectangle on the slab. Insets are allowed. Gaps are never bridged.
+  function footprint(floor,posts,fail){
+    const slab=bounds([floor]),boxes=posts.map(p=>bounds([p]));
+    const [x,z]=[0,2].map(i=>boxes.map(b=>b.center[i]).sort((a,b)=>a-b));
+    const close=(a,b)=>Math.abs(a-b)<EPS;
+    for(const u of [x[0],x[3]])for(const v of [z[0],z[3]]){
+      if(boxes.filter(b=>close(b.center[0],u)&&close(b.center[2],v)).length!==1)
+        fail("四根柱子没有围成闭合的矩形，请对齐柱脚");
+    }
+    const [w,h,d]=boxes[0].size;
+    if(x[3]-x[0]<=w||z[3]-z[0]<=d||h<=Math.max(w,d))fail("柱间没有可填充的空间");
+    boxes.forEach((b,i)=>{
+      if(!close(b.min[1],slab.max[1])||[0,2].some(k=>b.min[k]<slab.min[k]-EPS||b.max[k]>slab.max[k]+EPS))
+        fail("柱脚没有落在地板上，无法闭合");
+      if(!close(Math.abs(unit(axis(posts[i].m,1))[1]),1)||b.size.some((s,k)=>!close(s,boxes[0].size[k])))
+        fail("请使用等高、同截面的直立柱子");
+    });
+    return {x,z,w,d,top:boxes[0].max[1],slab};
+  }
+  // Slice the real slab and the undersides of both slopes at each pair
+  // of posts. The thin sections are only cutting guides, never scene parts.
+  function bays(parts,fail,edit){
+    const floor=parts.find(p=>p.slab);
+    const local=coordinates(parts,floor.m);
+    const ps=local.parts,posts=ps.filter(p=>p.upright),roof=ps.filter(p=>p.slope);
+    if(posts.length!==4||roof.length!==2||ps.filter(p=>p.slab).length!==1)
+      fail("请逐个填充独立的屋架");
+    const {x,z,w,d,top,slab}=footprint(ps.find(p=>p.slab),posts,fail);
+    const result=ps.filter(p=>p.bay===undefined);
+    const section=(width,height,at,y)=>piece(defaultBoard(),[width,height,.1],shift(at,y,0));
+    for(let i=0;i<4;i++){
+      const side=i%2,sign=i<2?1:-1;
+      const fixed=(side?x:z)[sign===1?3:0];
+      const ends=side?z:x;
+      const origin=side?shift(fixed,0,0):shift(0,0,fixed);
+      const outward=multiply(origin,rotation(90*i));
+      const inward=multiply(rotation(-90*i),shift(-origin[3],0,-origin[11]));
+      const frame=[section(slab.size[side?2:0],slab.size[1],0,0)];
+      for(const end of [ends[0],ends[3]])
+        frame.push(section(side?d:w,top-slab.max[1],end*sign*(side?-1:1),slab.max[1]));
+      if(side){
+        const slope=roof.find(p=>p.slope===(i===1?2:1));
+        const m=slope.m;
+        const y=m[7]+(fixed-m[3])*m[4]/m[0];
+        if(y>top+EPS||y<=slab.max[1])fail("坡板与柱顶没有闭合");
+        frame.push(section(slab.size[2],.1,0,y));
+      }else{
+        for(const p of transform(roof,inward)){
+          p.m[11]=0;
+          frame.push(piece(defaultBoard(),[p.dims[0],p.dims[1],.1],p.m));
+        }
+      }
+      const old=transform(ps.filter(p=>p.bay===i),inward);
+      const filled=edit(frame,old,i);
+      for(const p of transform(filled.filter(p=>!p.frame),outward))result.push({...p,bay:i});
+      if(result.length>1800)fail("填充的零件太多，请加宽木板");
+    }
+    return transform(result,local.back);
+  }
+  function fillStructure(parts,stock,angle,region,fixtures,fail,charge){
+    if(!parts.some(p=>p.slab))return G.infill(parts,stock,angle,region,fixtures,fail,charge);
+    if(fixtures.length)fail("请先填充屋架，再粘合门窗");
+    if(region)fail("屋架会同时填充四周，请选择全部区域");
+    const frame=parts.map(p=>p.slab||p.upright||p.slope?{...p,frame:true}:p);
+    return bays(frame,fail,(guides,old)=>G.infill(guides,stock,angle,0,old.filter(p=>p.fixture),fail,charge));
+  }
   function ridge(parts,rise,overhang,stock,fail){
     if(rise<=0||overhang<0)fail("升高需大于零，出檐不能为负");
     const supports=parts.filter(p=>(p.edge===1||p.edge===3)&&!p.fixture&&!p.attached);
     const body=supports.length?supports:core(parts);
     const box=bounds(body);
     let [left,,back]=box.min,[right,y,front]=box.max;
-    if(supports.length){
+    const floor=body.find(p=>p.name==="木板"&&p.dims[1]<Math.min(p.dims[0],p.dims[2]));
+    if(!supports.length&&body.length===5&&floor&&body.every(p=>!p.profile&&!p.bend&&["木板","柱"].includes(p.name))){
+      const posts=body.filter(p=>p!==floor);
+      const {x,w,top,slab}=footprint(floor,posts,fail);
+      left=x[0]+w/2;right=x[3]-w/2;y=top;
+      back=slab.min[2];front=slab.max[2];
+      overhang+=Math.max(left-slab.min[0],slab.max[0]-right);
+      parts=parts.map(p=>p===floor?{...p,slab:true}:posts.includes(p)?{...p,upright:true}:p);
+    }else if(supports.length){
       const l=bounds(supports.filter(p=>p.edge===3)),r=bounds(supports.filter(p=>p.edge===1));
       if(Math.abs(l.max[1]-r.max[1])>.001)fail("请先对齐两侧支撑的顶面");
       left=l.center[0];right=r.center[0];
@@ -200,7 +278,8 @@
     const board={...stock,dims:[1,stock.dims[1],depth]};
     const slopes=[span([left-overhang,bottom,z],top,board,fail),span(top,[right+overhang,bottom,z],board,fail)];
     const incline=Math.atan2(rise,run)*180/Math.PI;
-    return parts.concat(slopes.map((p,i)=>({...p,slope:i+1,incline:i?-incline:incline})));
+    return parts.concat(slopes.map((p,i)=>({...p,slope:i+1,incline:i?-incline:incline,
+      m:parts.some(q=>q.slab)?multiply(p.m,shift(0,p.dims[1]/2,0)):p.m})));
   }
   function pave(parts,stock,fail){
     let panels=parts.filter(p=>p.slope);
@@ -265,13 +344,36 @@
       return base.concat(other,span(point(base,dir(3,"顶面")),point(other,dir(4,"顶面")),material(2),fail));
     }
     if(name==="围合")return perimeter(base,[1,2,3,4].map(obj),fail);
-    if(name==="合脊")return ridge(base,num(1),num(2,.5),material(3),fail);
+    if(name==="合脊"){
+      const body=core(base),stock=material(3);
+      const deck=body.length===5&&body.find(p=>p.name==="木板"&&p.dims[1]<Math.min(p.dims[0],p.dims[2]));
+      if(!deck)return ridge(base,num(1),num(2,.5),stock,fail);
+      const ref=coordinates(base,deck.m);
+      // Leave room for the outside corners of the posts under the pitch.
+      if(!args[3])stock.dims[1]=.2;
+      return transform(ridge(ref.parts,num(1),num(2,.5),stock,fail),ref.back);
+    }
     if(name==="平铺")return pave(base,material(1,["瓦片","砖","木板","玻璃"]),fail);
     const item=obj(1);
     if(name==="对齐"){
       const a=bounds(base),b=bounds(item),align=dir(2);
       const delta=add(anchor(a,align),anchor(b,align),-1).map((v,i)=>align[i]||!dot(align,align)?v:0);
       return base.concat(offset(item,delta));
+    }
+    if(base.some(p=>p.slab)&&fixtures(item).length&&(name==="自动排列"||name==="粘合")){
+      const row=name==="自动排列";
+      const face=row&&!args[4]?null:dir(row?4:2,"前面",true);
+      const side=face?[face[2],face[0],-face[2],-face[0]].indexOf(1):-1;
+      if(face&&side===-1)fail("门窗请选择前面、右端、后面或左端");
+      if(!row&&args[4])fail("门窗会自动贴合墙面，请省略接触面");
+      const n=row?num(2):1;
+      if(!Number.isInteger(n)||n<1||n>256)fail("数量需要是 1 到 256 的整数");
+      return bays(base,fail,(frame,old,i)=>{
+        if(side!==-1&&side!==i)return old;
+        if(!old.some(p=>p.infill))fail("请先填充屋架，再安装门窗");
+        const wall=frame.map(p=>({...p,frame:true})).concat(old);
+        return install(wall,item,n,row?num(3,0):undefined,row?null:dir(3,"居中"),fail,charge);
+      });
     }
     const {parts,back}=local(base);
     if(name==="粘合")return transform(glue(parts,item,dir(2,"前面",true),dir(3,"居中"),
@@ -280,5 +382,5 @@
     if(!Number.isInteger(count)||count<1||count>256)fail("数量需要是 1 到 256 的整数");
     return transform(install(parts,item,count,num(3,0),null,fail,charge),back);
   }
-  Object.assign(G,{spatial,relate});
+  Object.assign(G,{spatial,relate,fillStructure});
 })();

@@ -130,6 +130,41 @@
       "✓ 已生成　"+result.parts.length+" 件物质　·　"+result.box.size.map(v=>Math.round(v*100)).join(" × ")+" cm";
     buttons();
   }
+  const part=$("part");
+  const slices=[
+    ["立柱",p=>p.upright],["坡板",p=>p.slope],["填充板",p=>p.infill],
+    ["门",p=>p.name==="门"],["窗",p=>p.name==="窗"],["瓦片",p=>p.name==="瓦片"]
+  ];
+  // Keep the complete compilation for editing, saving and island placement.
+  // Only the viewer receives the isolated definition or material selection.
+  function showPart(fit){
+    if(!viewer||!result)return;
+    const last=part.value;
+    part.replaceChildren(new Option("整个作品",""));
+    if(code||bubbles){
+      for(const d of result.defs.values()){
+        if(d.name==="main"||d.params.length||d.body.kind!=="call"||G.isColor(d.body)||d.body.name==="取点")continue;
+        part.add(new Option(d.name,d.name));
+      }
+      for(const [name,match] of slices)if(result.parts.some(match))part.add(new Option("仅"+name,"."+name));
+    }
+    $("partView").hidden=part.length===1;
+    part.value=last;
+    let pieces=result.parts;
+    if(part.value){
+      try{
+        const slice=slices.find(([key])=>"."+key===part.value);
+        pieces=slice?pieces.filter(slice[1]):G.compile(result.source,result.seed,new Map(),part.value).parts;
+        if(!pieces.length)throw Error("部件为空");
+      }catch(e){part.value="";pieces=result.parts;tell(e.message);}
+    }else part.value="";
+    $("partCount").textContent=part.value?pieces.length+" 件":"";
+    $("test").disabled=!!part.value||!!error||!result.parts.length;
+    $("layers").hidden=!!part.value||!pieces.some(p=>p.infill);
+    if($("layers").hidden)setLayer("all");
+    viewer.set(pieces,part.value?null:current()?.start??null,fit||last!==part.value);
+  }
+  part.onchange=()=>{stopTest();showPart(true);};
   function render(fit=false,updateUI=true) {
     clearTimeout(queued);
     stopTest();
@@ -142,11 +177,9 @@
       if(now/size>1.5||size/now>1.5||result.box.center.some((v,i)=>Math.abs(v-previous.box.center[i])>size))fit=true;
     }
     selected=Math.min(selected,Math.max(0,result.roots.length-1));
-    $("layers").hidden=!viewer||!result.parts.some(p=>p.infill);
-    if($("layers").hidden)setLayer("all");
-    viewer?.set(result.parts,current()?.start??null,fit);
     $("seed").textContent="种子 "+project.seed+" ↻";
     message(null);
+    showPart(fit);
     if(updateUI)visual();
     return true;
   }
@@ -179,6 +212,7 @@
     drawChips.close();
     if(!active)fullSource();
     code=active;bubbles=showChips;
+    showPart(false);
     $("editor").hidden=!code;
     $("formulas").hidden=!bubbles;
     $("controls").hidden=code||bubbles;
@@ -371,7 +405,7 @@
     if(wrappers.childElementCount)panel.append(wrappers);
     const boards=result.parts.filter(p=>p.root===node.start&&p.infill);
     const shell=result.parts.some(p=>p.root===node.start&&p.edge!==undefined);
-    const wall=boards.length>0&&!shell;
+    const wall=boards.length>0&&!shell&&!boards.some(p=>p.bay!==undefined);
     $("fill").hidden=!!boards.length&&!boards.some(p=>p.infill.count>1);
     if(shell||wall)actions.querySelector(".connect").hidden=true;
     if(boards.length){
@@ -448,7 +482,8 @@
         }
         area.parentElement.hidden=count===1;
         info.className="";
-        info.textContent=count+" 个闭合面 · 预览 "+boards.length+" 块"+material+(count>1?"，点画面中的板可单选区域。":"");
+        const faces=boards[0].bay===undefined?count:new Set(boards.map(p=>p.bay)).size;
+        info.textContent=faces+" 个闭合面 · 预览 "+boards.length+" 块"+material+(count>1?"，点画面中的板可单选区域。":"");
         accept.disabled=false;
         preview={source,pick:p=>{
           if(p?.root!==root||!p.infill||count===1)return;
@@ -572,6 +607,10 @@
         const base=others.length===1?()=>others[0][0]:dropdown(mode==="跨接"?"起件":"贴到",others);
         if(others.length===1)settings.append(element("small","连接到 "+G.describe(result.roots[+base()])));
         let args;
+        const shellTarget=(door||windowPiece)&&others.some(([i])=>pieces(result.roots[+i]).some(p=>p.slab));
+        const direction=shellTarget?dropdown("位置",[
+          ...(windowPiece?[["","四周"]]:[]),["前面","正面"],["右端","右侧"],["后面","背面"],["左端","左侧"]
+        ]):null;
         if(mode==="粘合"){
           const presets=[["顶面","叠在上面"],["前面","贴在正面"],["前面, 底面","前沿台阶"],
             ["右端","首尾相接"],["底面, 右端, 右端","末端垂直"]];
@@ -590,7 +629,12 @@
         recipe=()=>{
           const i=+base(),target=raw(result.roots[i]);
           const child=["粘合","自动排列"].includes(mode)?item:raw(node);
-          return {call:mode+"("+[target,child,...args()].join(", ")+")",used:[i,selected]};
+          const params=args();
+          if(direction&&direction()&&pieces(result.roots[i]).some(p=>p.slab)){
+            if(door)params[0]=direction()+", 底面";
+            else params.push(direction());
+          }
+          return {call:mode+"("+[target,child,...params].join(", ")+")",used:[i,selected]};
         };
       }
       check();
@@ -606,7 +650,7 @@
       }
     }
     if(children.some(p=>p.slope)||["木板","砖","土","玻璃"].includes(single))modes.push("平铺");
-    if(single==="木板"||children.length>1&&children.every(p=>p.edge!==undefined||["木板","柱","砖"].includes(p.name)))modes.push("合脊");
+    if(single==="木板"||children.length>1&&!children.some(p=>p.slope)&&children.every(p=>p.edge!==undefined||["木板","柱","砖"].includes(p.name)))modes.push("合脊");
     if(others.length>=4&&single==="木板")modes.push("围合");
     for(const mode of modes){
       const b=button(mode,()=>show(mode));choices.append(b);
@@ -854,6 +898,7 @@
     $("minus").onclick=()=>viewer.zoom(.8);
     $("plus").onclick=()=>viewer.zoom(1.25);
     viewer.events.select=part=>{
+      if($("part").value)return;
       if(preview){preview.pick?.(part);return;}
       if(!part||error||test)return;
       select(result.roots.findIndex(n=>n.start===part.root));
@@ -953,7 +998,8 @@
     }
     const img=element("img");img.alt="";img.src=icons.get(name);return img;
   }
-  const frames={"方框":"围框(3, 2.5, 0, 0.15, 胡桃)","尖顶框":"围框(4, 2.5, 1.25, 0.15, 胡桃)","多边框":"多边框(7, 2, 0.15, 胡桃)"};
+  const frames={"方框":"围框(3, 2.5, 0, 0.15, 胡桃)","尖顶框":"围框(4, 2.5, 1.25, 0.15, 胡桃)","多边框":"多边框(7, 2, 0.15, 胡桃)",
+    "四柱架":"上四角(木板(4.5, 0.15, 3.5), 柱(0.25, 2.5, 胡桃))"};
   const categories={"建材":["木板","柱","砖","玻璃","瓦片","窗","门","土"],"框架":Object.keys(frames),"花木":["树","松树","花","灌木","石头"],"物件":["灯","苹果","球","绳","布"]};
   function shelf(name) {
     for(const b of $("categories").children)b.setAttribute("aria-pressed",b.textContent===name);
@@ -1013,6 +1059,7 @@
     $("dialog").close();
     setLayer("all");
     project={...next};
+    part.value="";
     selected=0;undo.length=redo.length=0;marked.clear();locks.clear();
     sync();tab(!render(true)||asCode);
     if(asCode){
