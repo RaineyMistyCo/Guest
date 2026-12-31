@@ -114,10 +114,10 @@ aside {display:flex;flex-direction:column;overflow:hidden;border-left:1px solid 
 #highlight {pointer-events:none;overflow:hidden}
 #source {background:transparent;resize:none;caret-color:#c26025;color:transparent}
 #source::selection {background:#65b3d852;color:var(--ink)}
-#highlight .comment {color:#668171}
-#highlight .function {color:#9b4d23}
-#highlight .number {color:#27629f}
-#highlight .color {color:#aa425d}
+:is(#highlight,.example-source) .comment {color:#52705f}
+:is(#highlight,.example-source) .function {color:#9b4d23}
+:is(#highlight,.example-source) .number {color:#27629f}
+:is(#highlight,.example-source) .color {color:#aa425d}
 #highlight .bad {text-decoration:underline wavy #bc512d}
 #suggestions {overflow:auto;min-height:0;flex-shrink:0;scrollbar-width:thin}
 #suggestions button {padding:5px 8px;font-size:12px;color:var(--green)}
@@ -139,6 +139,13 @@ dialog h3 {font-size:15px;margin:18px 0 8px}
 dialog p,dialog li {line-height:1.8}
 dialog .entry {padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap}
 .entry strong {overflow-wrap:anywhere}
+.entry [aria-expanded=true] {color:var(--green);background:var(--mint)}
+.example-source {margin:0 0 12px;padding:12px 14px;background:#f4f5ec;border-radius:12px;white-space:pre-wrap;
+  word-break:keep-all;overflow-wrap:anywhere;font:14px/1.75 Consolas,"Microsoft YaHei",monospace;user-select:text}
+@media(max-width:480px) {
+  dialog:has(.example-source) {padding-inline:14px}
+  .example-source {padding:10px;font-size:13px}
+}
 #content select {padding:9px;max-width:100%;border:1px solid var(--line);border-radius:10px;background:white;color:var(--ink)}
 #content .choices {display:flex;flex-wrap:wrap;gap:5px}
 #content details {margin-top:12px;border-top:1px solid var(--line)}

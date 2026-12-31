@@ -99,17 +99,20 @@
     const fields=G.ops.get(word)?.fields||G.materials.get(word)?.fields||result?.defs.get(word)?.params;
     if(fields)$("cursor").textContent+="　"+word+"("+fields.join(", ")+")";
   }
-  function highlight(){
-    const layer=$("highlight");
+  function coloredSource(text,badAt){
     const content=document.createDocumentFragment();
-    for(const match of source.value.matchAll(/\/\/[^\n]*|#[^\n]*|[\p{L}_][\p{L}\p{N}_]*|[\d.]+|./gsu)){
+    for(const match of text.matchAll(/\/\/[^\n]*|#[^\n]*|[\p{L}_][\p{L}\p{N}_]*|[\d.]+|./gsu)){
       const word=match[0];
-      const cls=error?.at===match.index?"bad":/^(#|\/\/)/.test(word)?"comment":
+      const cls=badAt===match.index?"bad":/^(#|\/\/)/.test(word)?"comment":
         G.swatches.includes(word)?"color":G.reserved(word)?"function":/^[\d.]/.test(word)?"number":"";
       content.append(cls?element("span",word,cls):document.createTextNode(word));
     }
     content.normalize();
-    layer.replaceChildren(content);
+    return content;
+  }
+  function highlight(){
+    const layer=$("highlight");
+    layer.replaceChildren(coloredSource(source.value,error?.at));
     layer.scrollTo(source.scrollLeft,source.scrollTop);
   }
   function lines(){
@@ -1005,13 +1008,20 @@
     project=next;sync();saveDraft();dirty=false;
     tell("已保存到本机作品集");
   }
-  function open(next) {
+  function open(next,asCode=false) {
     if(dirty&&!confirm("替换当前草稿？如需保留，请先保存到作品集。"))return;
     $("dialog").close();
     setLayer("all");
     project={...next};
     selected=0;undo.length=redo.length=0;marked.clear();locks.clear();
-    sync();tab(!render(true));saveDraft();dirty=false;
+    sync();tab(!render(true)||asCode);
+    if(asCode){
+      fullSource();
+      source.setSelectionRange(0,0);
+      source.scrollTo(0,0);
+      lines();
+    }
+    saveDraft();dirty=false;
   }
   function exportFile(){
     const a=element("a");
@@ -1038,7 +1048,24 @@
     function entry(p,saved) {
       const line=row(element("strong",p.name),element("span","","fill"));
       line.classList.add("entry");
-      line.append(button("打开",()=>open(p),"small"));
+      let listing;
+      if(!saved&&p.source!==G.examples["空白作品"]){
+        listing=element("pre",undefined,"example-source");
+        listing.id="example-"+p.name;
+        listing.hidden=true;
+        const toggle=button("看代码",()=>{
+          if(!listing.hasChildNodes())listing.append(coloredSource(p.source));
+          listing.hidden=!listing.hidden;
+          toggle.textContent=listing.hidden?"看代码":"收起";
+          toggle.setAttribute("aria-expanded",String(!listing.hidden));
+          if(!listing.hidden&&listing.getBoundingClientRect().bottom>$("dialog").getBoundingClientRect().bottom)
+            line.scrollIntoView({block:"start"});
+        },"small");
+        toggle.setAttribute("aria-expanded","false");
+        toggle.setAttribute("aria-controls",listing.id);
+        line.append(toggle);
+      }
+      line.append(button("打开",()=>open(p,listing?.hidden===false),"small"));
       if(p.source!==G.examples["空白作品"])line.append(button("插入",()=>{
         try{
           const def=S.include(project,p);
@@ -1051,6 +1078,7 @@
         showLibrary();
       },"small"));
       content.append(line);
+      if(listing)content.append(listing);
     }
     content.append(element("h3","从范例开始"));
     for(const name of Object.keys(G.examples))entry(S.example(name),false);

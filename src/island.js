@@ -91,6 +91,9 @@
   function land(slots,cache=new Map()){
     if(slots.length>40)throw Error("这座岛最多放置 40 份作品");
     const imports=new Map(),calls=[];
+    // Rotated boards can leave a centre just off zero. Guest number
+    // literals use decimal notation, whereas String(1e-16) contains an e.
+    const decimal=v=>Math.abs(v)<1e-6?v.toFixed(12):String(v);
     slots.forEach((slot,i)=>{
       const {project,x,z,angle,scale}=slot;
       if(!G.store.valid(project)||![x,z,angle,scale].every(Number.isFinite)||scale<=0||scale>10)
@@ -106,7 +109,9 @@
       imports.set(fn,model.parts);
       const [cx,,cz]=model.box.center;
       const y=model.box.min[1];
-      calls.push("摆放(缩放(移动("+fn+"(), "+(-cx)+", "+(-y)+", "+(-cz)+"), "+scale+"), "+x+", 0, "+z+", "+angle+")");
+      const origin=[-cx,-y,-cz].map(decimal).join(", ");
+      const pose=[x,0,z,angle].map(decimal).join(", ");
+      calls.push("摆放(缩放(移动("+fn+"(), "+origin+"), "+decimal(scale)+"), "+pose+")");
     });
     return G.compile("main = 组合("+calls.join(", ")+")",1,imports);
   }

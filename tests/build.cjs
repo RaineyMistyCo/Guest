@@ -17,9 +17,22 @@ function bad(text,pattern){
 
 for(const [name,text] of Object.entries(examples)){
   const r=compile(text,617);
+  const project=store.example(name);
+  assert.equal(project.source,text);
+  if(name!=="空白作品"){
+    assert.match(text,/^\/\//m,name);
+    assert(r.roots.some((_,i)=>env.GuestLang.controlsFor(r,i).length),name);
+    for(const match of text.matchAll(/\d+\.\d+/g))near(Number(match[0])*20,Math.round(Number(match[0])*20));
+    // Rotating the sides of a box or cutting a polygon may leave tiny offsets.
+    const placed=land([{project,x:1e-16,z:1,angle:45,scale:.75}]);
+    assert.equal(placed.parts.length,r.parts.length,name);
+    near(placed.box.min[1],0);
+  }
   const formatted=env.GuestLang.format(text);
   assert.equal(env.GuestLang.format(formatted),formatted,name);
   const layout=parts=>parts.map(({name,hue,dims,m})=>({name,hue,dims,m}));
+  const copy=store.include(store.example("空白作品"),project);
+  assert.deepEqual(layout(compile(copy.text+"main = "+copy.name+"()",617).parts),layout(r.parts),name);
   assert.deepEqual(layout(compile(formatted,617).parts),layout(r.parts));
   assert.equal(r.parts.length===0,name==="空白作品");
   assert.deepEqual(compile(text,617).parts,r.parts);
@@ -36,9 +49,9 @@ near(compile("上(木板, 苹果)").box.size[1],.5);
 near(compile("右(木板, 木板, 0.2)").box.size[0],4.2);
 const table=compile(examples["四脚方桌"]);
 assert.equal(table.parts.length,6);
-near(table.box.min[1],-.86);
-near(table.parts[1].m[3],-.76);
-near(table.parts[1].m[11],-.46);
+near(table.box.min[1],-.75);
+near(table.parts[1].m[3],-.875);
+near(table.parts[1].m[11],-.625);
 assert.equal(table.parts[0].joint,table.parts[4].joint);
 assert.equal(table.parts[5].joint,undefined);
 for(const match of fs.readFileSync(path.join(base,"build/LANGUAGE.md"),"utf8").matchAll(/```text\r?\n([\s\S]+?)```/g))
@@ -62,7 +75,7 @@ const island=land([slot,{...slot,x:-1}]);
 assert.equal(island.parts.length,24);
 assert.equal(new Set(island.parts.map(p=>p.root)).size,2);
 assert.equal(new Set(island.parts.filter(p=>p.joint).map(p=>p.joint)).size,2);
-near(island.box.min[1],0);near(island.box.size[0],2.65);
+near(island.box.min[1],0);near(island.box.size[0],2.75);
 const extra=store.include(sample,sample);
 assert.equal(compile(extra.text+sample.source.replace("main = 组合(","main = 组合("+extra.name+"(),")).parts.length,24);
 for(const [s,pattern] of [
@@ -160,6 +173,24 @@ for(const name of materials.keys())assert.equal(compile(env.GuestLang.stockRecip
 // A relationship retains its host and recomputes dimensions from the anchors.
 const {bounds}=env.GuestLang;
 const boxOf=part=>bounds([part]);
+// The examples should teach a relation that survives the edit they suggest.
+const span=compile(examples["两柱架板"].replace("柱高 = 3","柱高 = 6")).parts;
+for(const post of span.slice(0,2))near(boxOf(post).min[1],0);
+near(span[2].dims[0],5);
+for(const width of [3,4,5]){
+  const frame=examples["分格木框"].replace("宽度 = 4","宽度 = "+width);
+  const structure=compile(frame);
+  near(structure.parts.at(-1).dims[0],bounds(structure.parts.slice(0,-1)).size[0]);
+  const filled=compile(patch(frame,[[structure.body,"填充(固定(外框, 横梁), 木板)"]]));
+  assert.equal(inserts(filled)[0].infill.count,2);
+}
+const bridge=compile(examples["萤火小桥"].replace("跨度 = 5","跨度 = 7")).parts;
+assert.equal(bridge.filter(p=>p.bend&&p.dims[0]===7).length,3);
+assert.equal(bridge.filter(p=>p.name==="灯"&&Math.abs(p.m[3])===3.5).length,4);
+const longSeat=compile(examples["海边长椅"].replace("长度 = 2.5","长度 = 4")).parts;
+near(boxOf(longSeat[0]).max[1],boxOf(longSeat[5]).min[1]);
+near(boxOf(longSeat[0]).min[2],boxOf(longSeat[5]).min[2]);
+near(longSeat[5].dims[0],4);
 for(const depth of [2,3.5,6]){
   const step=compile("粘合(木板(4,.2,"+depth+"),木板(1,.15,.5),前面,底面)").parts;
   near(boxOf(step[1]).min[2],depth/2);
