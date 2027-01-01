@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Guest</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <link rel="stylesheet" href="./src/guest.css" />
+    <link rel="stylesheet" href="./src/guest.css?v=town1" />
     <script defer src="./vendor/three.min.js"></script>
     <script defer src="./build/v1/language.js?v=03"></script>
     <script defer src="./build/v1/compiler.js?v=03"></script>
@@ -16,18 +16,24 @@
     <script defer src="./build/language.js?v=04"></script>
     <script defer src="./build/geometry.js?v=03p"></script>
     <script defer src="./build/cut.js?v=03p"></script>
-    <script defer src="./build/matter.js?v=04"></script>
+    <script defer src="./build/matter.js?v=town1"></script>
     <script defer src="./build/layout.js?v=03p"></script>
     <script defer src="./build/relations.js?v=04"></script>
     <script defer src="./build/compiler.js?v=04"></script>
     <script defer src="./build/construction.js?v=03names"></script>
     <script defer src="./build/examples.js?v=04"></script>
     <script defer src="./build/library.js?v=04"></script>
-    <script defer src="./build/objects.js?v=03"></script>
-    <script defer src="./src/sea.js"></script>
-    <script defer src="./build/view.js?v=03"></script>
+    <script defer src="./build/objects.js?v=town1"></script>
+    <script defer src="./src/sea.js?v=town1"></script>
+    <script defer src="./build/view.js?v=town1"></script>
     <script defer src="./src/island.js?v=04"></script>
-    <script defer src="./src/guest.js?v=03"></script>
+    <script defer src="./src/cottages.js?v=town1"></script>
+    <script defer src="./src/harbor.js?v=town1"></script>
+    <script defer src="./src/bay.js?v=town1"></script>
+    <script defer src="./src/neighbors.js?v=town1"></script>
+    <script defer src="./src/walk.js?v=town1"></script>
+    <script defer src="./src/village.js?v=town1"></script>
+    <script defer src="./src/guest.js?v=town1"></script>
   </head>
   <body>
     <main aria-label="我的岛屿"><canvas aria-label="拖动旋转，滚轮或双指缩放，右键平移"></canvas></main>
@@ -47,6 +53,9 @@
         </summary>
         <nav aria-label="Guest 菜单">
           <a href="./build/index.html">建造室 <span>↗</span></a>
+          <button id="directory" hidden>小镇门牌簿</button>
+          <button id="plans" hidden>全镇图纸</button>
+          <a id="switch" href="?mode=free">自由岛</a>
           <button id="works">岛上作品</button>
           <button id="reset">复位视角</button>
           <label>海面动效<input type="checkbox" id="waves" checked /></label>
@@ -54,7 +63,22 @@
         </nav>
       </details>
     </header>
-    <a class="build" href="./build/index.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3zM9 20v-7h6v7"/></svg>建造室</a>
+    <div id="actions">
+      <button id="settle" hidden>选间小屋</button>
+      <a class="build" href="./build/index.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3zM9 20v-7h6v7"/></svg>建造室</a>
+    </div>
+    <section id="porch" aria-labelledby="address" hidden>
+      <div class="postmark"><span id="street"></span><button id="leave" aria-label="回到全景">×</button></div>
+      <div class="door-head">
+        <strong id="address"></strong>
+        <div id="neighbors">
+          <button id="previous" aria-label="上一间">‹</button>
+          <button id="next" aria-label="下一间">›</button>
+        </div>
+      </div>
+      <div id="letter"></div>
+      <div id="choices"></div>
+    </section>
     <section id="placement" hidden>
       <div><strong id="name"></strong><span id="hint"></span></div>
       <button id="duplicate" hidden>另摆一份</button>

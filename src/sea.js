@@ -67,7 +67,7 @@ window.GuestLang.addOcean = function(scene, paint) {
     if (now - last >= 1000 / 30) {
       time.value += Math.min(now - last, 100) / 1000;
       last = now;
-      paint();
+      paint(time.value);
     }
     frame = requestAnimationFrame(animate);
   }

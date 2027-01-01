@@ -115,3 +115,78 @@ output {top:14%;left:50%;transform:translateX(-50%);padding:10px 16px}
   footer {padding:6px 9px}
   output {width:75vw;text-align:center}
 }
+/* A single paper door card stays out of the way until a home is selected. */
+.town #actions, #porch {
+  position:fixed;
+  right:max(var(--edge),env(safe-area-inset-right));
+  bottom:max(var(--edge),env(safe-area-inset-bottom));
+  background:var(--paper);
+  color:var(--ink);
+  border-radius:26px;
+  font:600 15px/1.5 system-ui,sans-serif;
+  box-shadow:0 4px 0 #23667730,0 9px 28px #2553562b;
+}
+.town #actions {display:flex;align-items:center; padding:4px}
+.town .build {position:static;background:none;box-shadow:none;padding:9px 17px 9px 13px;color:inherit;font-size:14px}
+.town .build svg {display:none}
+.town .build:hover {background:#e6f4dc}
+#settle {background:#ffda80;color:#624323;border-radius:23px;padding:11px 21px;font-size:16px}
+#settle:hover {background:#ffe6a7}
+#porch {width:min(310px,100vw - 74px);padding:17px 21px 20px;max-height:calc(100dvh - 160px);overflow:auto}
+#porch strong {font-size:24px;overflow-wrap:anywhere;letter-spacing:.03em;line-height:1.32}
+#porch p, #list p {margin:9px 0 14px;font-size:14px;font-weight:500;line-height:1.65;overflow-wrap:anywhere}
+.postmark,.door-head,#neighbors,#choices,.options,.swatches,.switcher {display:flex;align-items:center}
+.door-head,.postmark,.switcher,.swatches {justify-content:space-between}
+.postmark {color:#637b6e;font-size:12px;letter-spacing:.09em;margin:-5px -6px 4px 0}
+#leave,#neighbors button {font-size:23px;padding:0;width:34px;height:34px;border-radius:50%;line-height:1}
+#neighbors {gap:3px}
+#neighbors button {background:#f3eedb}
+#neighbors button:hover {background:#f5dc97}
+#letter {margin:13px 0 16px}
+#letter input,#list input {
+  box-sizing:border-box;width:100%;padding:10px 12px;border-radius:12px;
+  border:1px solid #dbe1d2;background:#fff;color:var(--ink);
+  font:500 16px/1.4 system-ui,sans-serif;margin-bottom:8px;
+}
+#letter input:focus,#list input:focus {outline:2px solid #57a690}
+#choices {gap:5px;justify-content:flex-end;flex-wrap:wrap}
+#choices button {padding:10px 12px;border-radius:22px}
+#choices .primary,#list .primary {background:#236d5d;color:#fff;padding:11px 19px}
+#choices .primary:hover,#list .primary:hover {background:#195449}
+#choices button:first-child:not(.primary) {margin-right:auto}
+#letter small {font-size:12px;color:#60796a;display:block;margin:5px 0}
+.swatches {gap:5px;margin:8px 2px 14px}
+.swatches button {width:31px;height:31px;border-radius:50%;box-shadow:inset 0 -3px #0001}
+.swatches button[aria-pressed=true] {outline:2px solid var(--ink);outline-offset:2px}
+.options {gap:5px;background:#f3efdd;border-radius:25px;padding:3px}
+.options button {flex:1;padding:6px;border-radius:20px}
+.options button[aria-pressed=true] {background:#fff;box-shadow:0 2px 4px #30514424}
+.switcher {margin-bottom:7px}
+#list .entry {display:flex;align-items:center;width:100%;gap:10px;padding:12px;text-align:left}
+.entry span {flex:1;overflow-wrap:anywhere}
+.entry small {color:#657e6c;font-weight:500}
+.entry::before {content:"";width:11px;height:11px;border-radius:50%;background:var(--roof,#e4b575)}
+#list .entry:nth-child(even) {background-color:#2c555607}
+#list .entry:hover {background-color:#dcefdc}
+#list h3 {margin:10px 12px;font-size:15px}
+#list .group {display:flex;gap:4px;flex-wrap:wrap;margin:0 4px 12px}
+#list .group button {background:#f2eddb}
+#list .group button:hover {background:#dcefdc}
+header {z-index:2}
+@media(max-width:900px){
+  #porch {bottom:calc(76px + env(safe-area-inset-bottom));max-height:calc(100dvh - 178px)}
+}
+@media(max-width:600px){
+  .town .build {display:none}
+  #settle {font-size:14px;padding:9px 15px}
+  #porch {right:50%;transform:translateX(50%);padding:13px 17px 16px;width:min(340px,100vw - 66px)}
+  #porch strong {font-size:21px}
+  #letter {margin:9px 0 12px}
+  #choices button {padding:9px 10px}
+}
+@media(max-height:585px){
+  nav {max-height:calc(100dvh - 112px);overflow:auto}
+  #porch {bottom:12px;max-height:calc(100dvh - 117px);right:12px;transform:none;width:min(283px,100vw - 66px)}
+  #letter {margin:6px 0}
+  #porch strong {font-size:19px}
+}

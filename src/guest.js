@@ -17,12 +17,14 @@
   });
   document.addEventListener("keydown",event=>{
     if(event.key!=="Escape"||dialog.open)return;
-    if(menu.open){menu.open=false;menu.querySelector("summary").focus();}
+    if(menu.open){event.preventDefault();menu.open=false;menu.querySelector("summary").focus();}
     else if(draft)cancel();
   });
+  const copy=S.incoming(),params=new URLSearchParams(location.search);
+  const free=copy===undefined?params.get("mode")==="free":!copy?.placement?.startsWith("bay:");
   try {
     view=G.viewer(document.querySelector("canvas"),true);
-    G.landscape(view.scene);
+    if(free)G.landscape(view.scene);
   } catch(e) {
     console.error(e);
     output.hidden=false;
@@ -31,6 +33,15 @@
     return;
   }
 
+  $("close").onclick=()=>dialog.close();
+  if(!free){
+    G.town.start(view,copy,notice).catch(e=>{
+      console.error(e);notice("小镇暂时无法打开，"+e.message);
+    });
+    return;
+  }
+  $("switch").href="./index.html";
+  $("switch").textContent="回小镇";
   function display(){
     plan=G.land(slots,cache);
     view.set(plan.parts);
@@ -101,7 +112,6 @@
   $("smaller").onclick=()=>{draft.scale=Math.max(.1,round(draft.scale*.85));preview();};
   $("larger").onclick=()=>{draft.scale=Math.min(10,round(draft.scale/.85));preview();};
   $("reset").onclick=()=>{menu.open=false;view.frame();};
-  $("close").onclick=()=>dialog.close();
   $("works").onclick=()=>list();
   function list(index){
     menu.open=false;
@@ -145,7 +155,10 @@
     draft.x=round(origin.x+delta.x);draft.z=round(origin.z+delta.z);preview();
   };
   load();
-  const copy=S.incoming();
+  if(params.has("list")){
+    history.replaceState(null,"",location.pathname+"?mode=free");
+    list();
+  }
   if(copy!==undefined){
     if(copy&&!loadError){
       try{
@@ -157,7 +170,7 @@
         else start({...slots[index],project:copy},index,true);
       }catch(e){notice("无法摆放："+e.message);}
     }else notice("无法读取作品");
-    history.replaceState(null,"",location.pathname+location.search);
+    history.replaceState(null,"",location.pathname+"?mode=free");
   }
   window.addEventListener("pageshow",e=>{if(e.persisted&&!draft)load();});
 })();

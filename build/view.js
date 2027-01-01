@@ -16,7 +16,8 @@
     let picked=null,localAxes;
     let yaw,pitch,zoom,span,aspect=1,clear,pieces=[],parts=[],selected=null;
     let centerOffset=0,usable=1,grid;
-    let pending=false;
+    let pending=false,town=false,flight=0;
+    const events={};
     function paint(){
       if(!pending)requestAnimationFrame(()=>{
         pending=false;
@@ -36,11 +37,19 @@
       paint();
     }
     function frame(){
-      yaw=(island?0:28)*rad;
-      pitch=(island?45:28)*rad;
+      cancelAnimationFrame(flight);
+      yaw=(town?11:island?0:28)*rad;
+      pitch=(town?37:island?45:28)*rad;
       zoom=1;
       const {size:[w,h,d],center}=G.bounds(parts);
-      if(island){
+      if(town){
+        target.set(0,1.05,0.65);
+        span=Math.max(27.5,53/aspect);
+        if(aspect<.8){
+          yaw=34*rad;pitch=44*rad;
+          span=Math.max(39,22.3/aspect);target.set(-5.6,1.05,1);
+        }
+      }else if(island){
         target.set(0,.34,0);
         span=Math.max(21.3,25.2/aspect);
       }else{
@@ -48,13 +57,31 @@
         const visible=Math.max(3.1,(h*.91+(d*.9+w*.48)*.47)*1.08);
         span=Math.max(visible/usable,(w*.9+d*.48)*1.18/aspect);
       }
-      const range=island?18:Math.max(5,w,h,d)*1.2;
+      const range=town?32:island?18:Math.max(5,w,h,d)*1.2;
       Object.assign(sun.shadow.camera,{left:-range,right:range,top:range,bottom:-range,far:range*7});
       sun.shadow.camera.updateProjectionMatrix();
       sun.target.position.copy(target);
       sun.position.set(-1.1,2,1.15).multiplyScalar(range).add(target);
-      project();
+      renderer.shadowMap.needsUpdate=true;project();
     }
+    function visit(x,y,z,height,heading=12,tilt=33){
+      cancelAnimationFrame(flight);
+      const start=performance.now(),origin=target.clone(),from=[yaw,pitch,zoom];
+      const end=new T.Vector3(x,y,z),angle=heading*rad-yaw;
+      const turn=Math.atan2(Math.sin(angle),Math.cos(angle));
+      const duration=matchMedia("(prefers-reduced-motion: reduce)").matches?0:660;
+      function step(now){
+        const t=duration?Math.min(1,Math.max(0,(now-start)/duration)):1;
+        const k=t*t*(3-2*t);
+        target.lerpVectors(origin,end,k);
+        yaw=from[0]+turn*k;pitch=from[1]+(tilt*rad-from[1])*k;
+        zoom=from[2]+(span/height-from[2])*k;
+        project();
+        if(t<1)flight=requestAnimationFrame(step);
+      }
+      step(start);
+    }
+    let lastWidth,lastHeight;
     function resize(){
       const w=canvas.clientWidth,h=canvas.clientHeight;
       if(!w||!h)return;
@@ -64,9 +91,13 @@
       }
       renderer.setPixelRatio(Math.min(2,devicePixelRatio));
       renderer.setSize(w,h,false);
-      frame();
+      if(town&&lastWidth===w&&lastHeight===h){
+        renderer.shadowMap.needsUpdate=true;project();
+      }else if(town&&events.reframe?.())project();
+      else frame();
+      lastWidth=w;lastHeight=h;
     }
-    if(island)G.addOcean(scene,paint);
+    if(island)G.addOcean(scene,time=>{events.animate?.(time);paint();});
     else {
       // The origin stays fixed while the camera moves.
       const tile=document.createElement("canvas");
@@ -94,7 +125,8 @@
       parts=next;selected=root;
       if(grid)grid.position.y=Math.min(0,G.bounds(parts).min[1])-.012;
       clear?.();
-      clear=G.draw(scene,parts,root);
+      clear=G.draw(scene,town?parts.filter(p=>!p.actor):parts,root);
+      renderer.shadowMap.needsUpdate=true;
       pieces=parts.map(p=>({p,inverse:G.matrix(p.m).invert()}));
       if(fit)frame();
       paint();
@@ -111,7 +143,10 @@
     function pick(e) {
       const [o,v]=ray(e);
       let near=Infinity,hit=null;
-      for(const {p,inverse} of pieces){
+      for(const piece of pieces){
+        const {p}=piece;
+        if(town&&p.scenery)continue;
+        const inverse=town&&p.actor ? events.pickPose?.(p)?.invert()??piece.inverse : piece.inverse;
         const a=o.clone().applyMatrix4(inverse);
         const b=o.clone().add(v).applyMatrix4(inverse).sub(a);
         let low=0,high=near;
@@ -139,11 +174,11 @@
       }
       return hit;
     }
-    const events={};
-    let drag,pinch;
+    let drag,pinch,pinchPoint;
     const fingers=new Map();
     function changeZoom(factor){
-      zoom=Math.max(.24,Math.min(7,factor*zoom));project();
+      cancelAnimationFrame(flight);
+      zoom=Math.max(town ? Math.min(.62,span*aspect/54) : .24,Math.min(town?14:7,factor*zoom));project();
     }
     canvas.addEventListener("wheel",e=>{
       e.preventDefault();changeZoom(Math.exp(-e.deltaY*.0014));
@@ -153,25 +188,33 @@
       const [a,b]=[...fingers.values()];
       return Math.max(1,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY));
     };
+    const midpoint=()=>{
+      const [a,b]=[...fingers.values()];
+      return ground({clientX:(a.clientX+b.clientX)/2,clientY:(a.clientY+b.clientY)/2});
+    };
     canvas.addEventListener("pointerdown",e=>{
+      cancelAnimationFrame(flight);
       canvas.setPointerCapture(e.pointerId);
       fingers.set(e.pointerId,e);
-      if(fingers.size>1){pinch=distance();if(drag?.moving)events.end?.();drag=null;return;}
+      if(fingers.size>1){pinch=distance();pinchPoint=midpoint();if(drag?.moving)events.end?.();drag=null;return;}
       const part=pick(e);
       drag={x:e.clientX,y:e.clientY,part,point:ground(e),yaw,pitch,pan:e.shiftKey||e.button===2};
+      drag.touchPan=town&&e.pointerType==="touch"&&aspect<.8&&!events.focused?.();
       drag.move=!drag.pan&&events.canMove?.(part,e);
     });
     canvas.addEventListener("pointermove",e=>{
       if(!fingers.has(e.pointerId))return;
       fingers.set(e.pointerId,e);
       if(fingers.size>=2){
-        const next=distance();changeZoom(next/pinch);pinch=next;return;
+        const next=distance();changeZoom(next/pinch);pinch=next;
+        if(town){target.add(pinchPoint.clone().sub(midpoint()));project();}
+        return;
       }
       if(!drag)return;
       const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
       if(!drag.moving&&Math.hypot(dx,dy)<4)return;
       drag.moving=true;
-      if(drag.pan) {
+      if(drag.pan||drag.touchPan) {
         target.add(drag.point.clone().sub(ground(e)));project();
       } else if(drag.move){
         events.drag?.(ground(e).sub(drag.point),e);
@@ -196,7 +239,13 @@
     resize();
     return {events,set,scene,frame,paint,ground,zoom:changeZoom,top(){pitch=1.569;yaw=0;project();},
       focus(x,y,z){target.set(x,y,z);project();},
-      axes,
+      axes,visit,
+      town(enabled){
+        town=enabled;
+        renderer.shadowMap.autoUpdate=!enabled;
+        renderer.shadowMap.needsUpdate=true;
+        frame();
+      },
       select(root){if(root!==selected){selected=root;clear?.mark(root);paint();}}
     };
   }

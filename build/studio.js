@@ -115,8 +115,9 @@
       entry.value==="main"?"已生成":"单独预览 "+entry.value);
     caret(editor.info,editor.selection,editor.view.hasFocus);
   }
+  const draftKey=new URLSearchParams(location.search).has("town")?"town-draft":"draft";
   function draft(){
-    $("saved").textContent=S.write("draft",project)?"已存草稿":"草稿未保存";
+    $("saved").textContent=S.write(draftKey,project)?"已存草稿":"草稿未保存";
   }
   const versions=()=>S.read("ide-versions",[]);
   function remember(p=project){
@@ -154,6 +155,7 @@
     if(project)remember();
     project={...p,source:p.source.replace(/\r\n?/g,"\n")};
     $("title").value=p.name;
+    $("place").firstChild.textContent=p.placement?.startsWith("bay:")?"放回小镇 ":"放到岛上 ";
     $("version").textContent=current()?"Guest "+G.version:"旧版作品 · v1";
     entry.value="main";
     pickMode(false);closePanel(false);displayed=model=lastValid=null;handles=[];previewing=false;
@@ -537,6 +539,7 @@
     if(project.source!==p.source&&!saved().some(v=>v.id===project.id&&v.source===project.source)
       &&G.examples[project.name]!==project.source&&project.source.trim()
       &&!confirm("当前草稿还没有存入作品集。要替换草稿吗？"))return;
+    if(project.placement?.startsWith("bay:")&&p.version===G.version)p={...p,placement:project.placement};
     open(p);draft();
   }
   $("close").onclick=()=>dialog.close();
@@ -580,10 +583,11 @@
     dialog.showModal();
     dialog.scrollTop=0;
   };
-  const incoming=S.incoming(),initial=S.read("draft",null);
+  const incoming=S.incoming(),initial=S.read(draftKey,null);
   open(incoming??(S.valid(initial)?initial:S.example("杏子小屋")));
   if(incoming!==undefined){
     if(!incoming)notice("无法读取分享的作品");
+    else if(draftKey==="town-draft")draft();
     history.replaceState(null,"",location.pathname+location.search);
   }
 })();

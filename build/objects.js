@@ -244,6 +244,7 @@
       special.forEach(geo=>geo.dispose());
     };
     // Change per-instance colours without rebuilding meshes when the caret moves.
+    clear.group=group;
     const highlight=new T.Color("#37ead4"),temp=new T.Color();
     clear.mark=selection=>{
       let i=0;
