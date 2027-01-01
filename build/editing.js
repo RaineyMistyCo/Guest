@@ -4,7 +4,7 @@
   "use strict";
   const G=GuestLang;
   function handles(program){
-    const result=[];
+    const result=[],handled=new Set();
     function direct(expr,seen=new Set()){
       if(!expr||seen.has(expr))return;
       seen.add(expr);
@@ -15,16 +15,21 @@
         return {...expr,value:expr.inner.value*(expr.op==="-"?-1:1)};
     }
     for(const d of program.defs.values()){
-      if(d.fn&&!d.proto)continue;
       const localNames=new Set([...d.locals.keys(),...d.params.map(p=>p.name)]);
       function offer(expr,key){
-        if(!expr||localNames.has(expr.name))return;
+        if(!expr||handled.has(expr)||localNames.has(expr.name))return;
         const target=direct(expr);
-        if(target)result.push({name:d.name,expr,key,target});
+        if(!target)return;
+        result.push({name:d.name,expr,key,target});
+        handled.add(expr);
+        // A signed literal has a single handle, including its minus sign.
+        if(target.kind==="sign")handled.add(target.inner);
+        if(expr.kind==="group")handled.add(expr.inner);
       }
       if(!d.fn)offer(d.body,d.name);
       for(const p of d.params)offer(p.fallback,p.name);
       function inspect(n){
+        if(n.kind==="number"||n.kind==="sign")offer(n,"数值");
         if(n.kind==="attributes"){
           for(const {key,expr} of n.args)if(key)offer(expr,key);
           return;
@@ -35,6 +40,7 @@
         n.args.forEach(({key,expr},i)=>offer(expr,key??keys?.[i]));
       }
       G.walk(d.body,inspect);
+      for(const p of d.params)G.walk(p.fallback,inspect);
       for(const local of d.locals.values())G.walk(local.body,inspect);
     }
     const counts=new Set(result.filter(h=>["数量","每面","边数"].includes(h.key)).map(h=>h.target.start));

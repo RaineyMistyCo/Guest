@@ -145,7 +145,7 @@
     for(let i=0;i<n;i++)if(a.path[i]!==b.path[i])return a.path[i]-b.path[i];
     return a.path.length-b.path.length;
   }
-  function compile(source,seed=1,entry="main",isolated=false){
+  function compile(source,seed=1,entry="main",isolated=false,trace=null){
     if(typeof seed==="string"){entry=seed;seed=1;}
     const program=G.parse(source),{defs,fail}=program;
     const graph=check(program,entry);
@@ -187,9 +187,18 @@
           result=fn();
           if((result?.kind==="face"||result?.kind==="path")&&!result.originKey)result.originKey={};
           if(result?.kind==="item")for(const p of result.parts)p.source??=path[0]??ast.start;
+          // Opt-in for the IDE. Never force an unused binding or change scheduling.
+          if(trace&&!ast.inLibrary&&ast.end!==undefined&&!trace.has(ast)&&!(result instanceof Map)&&
+            !(ast.kind==="attributes"&&ast.base&&result?.kind==="attributes"))trace.set(ast,result);
           state=2;return result;
         }catch(e){
-          if(e instanceof G.Diagnostic)throw e;
+          if(e instanceof G.Diagnostic){
+            if(trace&&ast.name&&ast.explicit&&!ast.inLibrary){
+              e.calls??=[];
+              e.calls.unshift({name:ast.name,at:ast.start});
+            }
+            throw e;
+          }
           if(mapping&&e instanceof G.geo.OpenBoundary){state=3;result=e;throw e;}
           fail(at,e.message);
         }finally{current=last;}
@@ -455,7 +464,7 @@
         for(const pair of G.matter.contacts(members,ctx.charge))joints.set(pair.join(","),pair);
       }
     }catch(e){fail(0,e.message);}
-    return {...program,seed,version:G.version,entry,parts:output,box,value,sketch,warnings,
+    return {...program,seed,version:G.version,entry,parts:output,box,value,sketch,warnings,...(trace?{partIds:ids}:{}),
       contacts:[...joints.values()],body:defs.get(entry)?.body,
       values:new Map([...expanded].filter(([,s])=>s.ready).map(([k,s])=>[k,s.read()]))};
   }

@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const G=GuestLang;
-  G.guides=function(camera,pieces,selected,picked){
+  G.guides=function(camera,pieces,selected,picked,localAxes){
     const canvas=document.getElementById("axes");
     const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(2,devicePixelRatio);
     if(!w||!h)return;
@@ -38,7 +38,23 @@
     }
     tips.forEach(([x,y],i)=>label(x,y,"XYZ"[i]+" "+names[i],colors[i]));
     if(!small)label(cx,cy+65,"右手系","#537469");
-    const chosen=pieces.filter(p=>p.p.root===selected);
+    if(localAxes){
+      const matrix=G.matrix(localAxes.m);
+      const screen=p=>{
+        const v=new THREE.Vector3(...p).applyMatrix4(matrix).project(camera);
+        return [(1+v.x)*w/2,(1-v.y)*h/2];
+      };
+      const center=[0,localAxes.dims[1]/2,0],a=screen(center);
+      for(let i=0;i<3;i++){
+        const end=center.slice();end[i]++;
+        const b=screen(end),x=b[0]-a[0],y=b[1]-a[1],k=radius/Math.max(1,Math.hypot(x,y));
+        line(a,[a[0]+k*x,a[1]+k*y],"white",5);
+        line(a,[a[0]+k*x,a[1]+k*y],colors[i],3);
+        label(a[0]+k*x*1.35,a[1]+k*y*1.35,"XYZ"[i],colors[i]);
+      }
+      return;
+    }
+    const chosen=pieces.filter(p=>selected instanceof Set?selected.has(p.p):p.p.root===selected);
     const part=chosen.find(p=>p.p===picked)?.p||(chosen.length===1&&chosen[0].p);
     if(!part||!["木板","玻璃","砖","瓦片","土"].includes(part.name))return;
     const m=G.matrix(part.m);

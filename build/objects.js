@@ -124,8 +124,7 @@
     const palette=G.swatches.map(k=>G.colors[k]);
     const wood="#925334",milk="#fff2cd",dark="#603f38",glass="#5792a4";
     const unit=new T.Object3D();
-    const tempColor=new T.Color();
-    let base,marked;
+    let base,instance;
     function put(kind,tint,x,y,z,w,h,d,rz=0,ry=0,rx=0) {
       unit.position.set(x,y,z);
       unit.scale.set(w,h,d);
@@ -135,8 +134,7 @@
       if(m.determinant()<0)m.scale(kind.includes(":cut:")?new T.Vector3(1,1,-1):new T.Vector3(-1,1,1));
       if(!batches.has(kind))batches.set(kind,[]);
       const color=new T.Color(tint);
-      if(marked)color.lerp(tempColor.set("#fff09b"),.055);
-      batches.get(kind).push([m,color]);
+      batches.get(kind).push([m,color,instance]);
     }
     const box=(...args)=>put("box",...args);
     const ball=(...args)=>put("ball",...args);
@@ -146,7 +144,7 @@
       const {name,hue,dims:[w,h,d],bend}=part;
       const color=palette[hue], shade=new T.Color(color).multiplyScalar(.75);
       base=matrix(part.m);
-      marked=selected!==null && selected===part.root;
+      instance=part;
       if(part.profile){
         const key=(name==="玻璃"?"glass":"wood")+":cut:"+JSON.stringify([w,h,d,part.profile]);
         if(!special.has(key))special.set(key,cutBoard(part));
@@ -240,11 +238,26 @@
       group.add(mesh);
     }
     parent.add(group);
-    return ()=>{
+    const clear=()=>{
       parent.remove(group);
       group.children.forEach(mesh=>{mesh.dispose();mesh.material.dispose();});
       special.forEach(geo=>geo.dispose());
     };
+    // Change per-instance colours without rebuilding meshes when the caret moves.
+    const highlight=new T.Color("#37ead4"),temp=new T.Color();
+    clear.mark=selection=>{
+      let i=0;
+      for(const items of batches.values()){
+        const mesh=group.children[i++];
+        items.forEach(([,color,part],j)=>{
+          const hit=selection instanceof Set?selection.has(part):selection!==null&&part.root===selection;
+          mesh.setColorAt(j,hit?temp.copy(color).lerp(highlight,selection instanceof Set ? .58 : .14):color);
+        });
+        mesh.instanceColor.needsUpdate=true;
+      }
+    };
+    if(selected!==null)clear.mark(selected);
+    return clear;
   }
   Object.assign(G,{draw,matrix});
 })();

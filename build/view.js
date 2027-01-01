@@ -13,7 +13,7 @@
     sun.shadow.bias=-.00055;
     scene.add(sun,sun.target,new T.HemisphereLight("#fff9ec","#ffe3cd",1.87));
     const target=new T.Vector3();
-    let picked=null;
+    let picked=null,localAxes;
     let yaw,pitch,zoom,span,aspect=1,clear,pieces=[],parts=[],selected=null;
     let centerOffset=0,usable=1,grid;
     let pending=false;
@@ -21,7 +21,7 @@
       if(!pending)requestAnimationFrame(()=>{
         pending=false;
         renderer.render(scene,camera);
-        if(!island)G.guides(camera,pieces,selected,picked);
+        if(!island)G.guides(camera,pieces,selected,picked,localAxes);
       });
       pending=true;
     }
@@ -88,7 +88,9 @@
       scene.add(grid);
       scene.background=new T.Color("#d8ebe4");
     }
+    function axes(part){localAxes=part;paint();}
     function set(next,root=null,fit=false) {
+      localAxes=null;
       parts=next;selected=root;
       if(grid)grid.position.y=Math.min(0,G.bounds(parts).min[1])-.012;
       clear?.();
@@ -194,8 +196,27 @@
     resize();
     return {events,set,scene,frame,paint,ground,zoom:changeZoom,top(){pitch=1.569;yaw=0;project();},
       focus(x,y,z){target.set(x,y,z);project();},
-      select(root){if(root!==selected)set(parts,root);}
+      axes,
+      select(root){if(root!==selected){selected=root;clear?.mark(root);paint();}}
     };
   }
   G.viewer=viewer;
+  // Share one small off-screen renderer across hovers. Snapshot the actual
+  // model, including holes and curved stock, without moving the main camera.
+  let thumbnailRenderer;
+  G.thumbnail=parts=>{
+    if(!parts.length||parts.length>2500)return;
+    const renderer=thumbnailRenderer??=new T.WebGLRenderer({alpha:true,antialias:true});
+    renderer.setSize(360,212,false);
+    const scene=new T.Scene(),sun=new T.DirectionalLight("#fff4df",2.2);
+    sun.position.set(3,7,4);scene.add(sun,new T.HemisphereLight("#fffdec","#eee3cc",1.9));
+    const clear=G.draw(scene,parts);
+    try{
+      const {center,size}=G.bounds(parts),r=Math.max(.1,Math.hypot(...size)*.55);
+      const camera=new T.OrthographicCamera(-1.7*r,1.7*r,r,-r,.001,r*10);
+      camera.position.set(...center).addScaledVector(new T.Vector3(.85,1,1.5),r*2);
+      camera.lookAt(...center);renderer.render(scene,camera);
+      return renderer.domElement.toDataURL();
+    }finally{clear();}
+  };
 })();

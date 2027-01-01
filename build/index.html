@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>建造室 · Guest</title>
   <link rel="icon" type="image/svg+xml" href="../favicon.svg">
-  <link rel="stylesheet" href="studio.css?v=04">
+  <link rel="stylesheet" href="studio.css?v=ide1">
   <script defer src="../vendor/three.min.js"></script>
   <script defer src="v1/language.js?v=03"></script>
   <script defer src="v1/compiler.js?v=03"></script>
@@ -19,17 +19,20 @@
   <script defer src="matter.js?v=04"></script>
   <script defer src="layout.js?v=03p"></script>
   <script defer src="relations.js?v=04"></script>
-  <script defer src="compiler.js?v=04"></script>
+  <script defer src="compiler.js?v=ide1"></script>
   <script defer src="construction.js?v=03names"></script>
   <script defer src="examples.js?v=04"></script>
   <script defer src="library.js?v=04"></script>
-  <script defer src="objects.js?v=03"></script>
-  <script defer src="view.js?v=03"></script>
-  <script defer src="guides.js?v=03"></script>
-  <script defer src="editing.js?v=04"></script>
-  <script defer src="studio.js?v=04"></script>
+  <script defer src="objects.js?v=ide1"></script>
+  <script defer src="view.js?v=ide1"></script>
+  <script defer src="guides.js?v=ide1"></script>
+  <script defer src="editing.js?v=ide1"></script>
+  <script defer src="intelligence.js?v=ide1"></script>
+  <script defer src="refactor.js?v=ide1"></script>
+  <script defer src="../vendor/guest-editor.min.js?v=ide1"></script>
+  <script defer src="studio.js?v=ide1"></script>
 </head>
-<body>
+<body id="studio">
   <header>
     <a href="../index.html" id="back" aria-label="返回岛屿" title="返回岛屿">
       <svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
@@ -37,7 +40,7 @@
     </a>
     <div class="title"><input id="title" maxlength="48" aria-label="作品名"><span id="saved"></span></div>
     <div class="row">
-      <button id="library">作品集</button>
+      <button id="library"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>作品集</button>
       <button id="save" title="保存作品 Ctrl+S">保存</button>
       <button id="place" class="accent">放到岛上 <span>↗</span></button>
     </div>
@@ -54,20 +57,42 @@
         <span>拖动旋转 · 滚轮缩放 · Shift 拖动平移</span>
         <button id="reset">复位</button>
       </div>
+      <span id="previewMode" hidden></span>
     </section>
+    <div id="split" role="separator" tabindex="0" aria-label="调整预览和编辑区大小"></div>
     <section id="editor" aria-label="源码">
-      <div class="row spread bar"><strong id="version"></strong><span id="position"></span></div>
-      <div id="paper">
-        <pre id="lines" aria-hidden="true"></pre>
-        <div id="sheet">
-          <pre id="ink" aria-hidden="true"></pre>
-          <textarea id="source" wrap="off" autocapitalize="off" autocomplete="off" spellcheck="false"
-            aria-label="作品源码" placeholder="main = 木板"></textarea>
-        </div>
+      <div class="row spread bar">
+        <button class="icon" data-command="outline" aria-label="大纲" title="文档大纲  Ctrl+Shift+O">
+          <svg viewBox="0 0 24 24"><path d="M9 5h12M9 12h8M9 19h10M3 5h1M3 12h1M3 19h1"/></svg>
+        </button>
+        <div id="crumbs"></div>
+        <button class="icon" data-command="pick" id="pick" aria-label="拾取引用" title="从场景拾取引用  Ctrl+Shift+K">
+          <svg viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M4 15v5h5M10 10l11 4-5 2-2 5z"/></svg>
+        </button>
+        <button class="icon" data-command="search" aria-label="查找替换" title="查找替换  Ctrl+F">
+          <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.75"/><path d="m16 16 5 5"/></svg>
+        </button>
+        <button class="icon" data-command="tools" aria-label="编辑工具" title="编辑工具  Ctrl+Shift+P">
+          <svg viewBox="0 0 24 24"><path d="M4 7h10m4 0h2M4 17h3m4 0h9"/><circle cx="16" cy="7" r="2.3"/><circle cx="9" cy="17" r="2.3"/></svg>
+        </button>
       </div>
-      <button id="status" aria-live="polite"></button>
+      <div id="paper">
+        <div id="code"></div>
+        <button id="sticky" hidden></button>
+        <section id="panel" aria-label="编辑工具面板" hidden>
+          <div class="row spread"><strong id="panelTitle"></strong><button id="dismiss" aria-label="收起面板">×</button></div>
+          <div id="panelBody"></div>
+        </section>
+      </div>
+      <div id="symbols" aria-label="快捷输入"></div>
+      <div id="footline" class="row">
+        <button id="status" aria-live="polite" title="问题与快速修复  Ctrl+."></button>
+        <span id="position"></span>
+        <span id="version"></span>
+      </div>
     </section>
   </main>
+  <aside id="signature" hidden></aside>
   <footer>
     <span class="construction" data-estate-member>Under Construction</span>
     <script async src="https://estate.raineymisty.com/member.js" referrerpolicy="no-referrer"></script>
