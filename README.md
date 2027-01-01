@@ -18,6 +18,7 @@
 [设计规范](./GENERATIVE-DESIGN.md) 定义空间关系。[运行手册](./build/LANGUAGE.md) 列出解释器入口、输出和当前边界。旧作品保留 v1 版本，继续通过 [v1 兼容模块](./build/v1/) 读取。建造室与岛屿共享生成结果，当前没有模拟承重、破坏或多人同步。
 
 - `node tests/build.cjs` 检查 0.3 语言、规范里的示例、安装顺序、几何裁切、编辑和混合版本的岛屿。
+- `node tests/geometry.cjs` 检查截线、孔和截面、放样、几何选择、公开属性、承载来源、材料工艺及可选的构造库。
 - `node tests/v1.cjs` 检查旧作品兼容性。
 - `node tests/studio.cjs` 检查桌面及移动布局、预览、撤销、保存和上岛。需 Playwright 和 Chromium，也可设置 `EDGE_PATH` 指向 Edge。使用独立浏览器上下文，不写入个人作品集。
 

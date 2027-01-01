@@ -28,7 +28,7 @@ for(const [name,src] of Object.entries(examples)){
   for(const d of model.defs.values())if(!d.fn||d.params.every(p=>p.fallback))compile(src,d.name);
 }
 const standalone={};standalone.window=standalone;vm.createContext(standalone);
-for(const s of ["language","geometry","cut","matter","layout","relations","compiler"])
+for(const s of ["language","geometry","cut","matter","layout","relations","compiler","construction"])
   vm.runInContext(file("build/"+s+".js"),standalone);
 const model=compile(house),get=name=>model.values.get(name);
 assert.equal(JSON.stringify(standalone.GuestLang.compile(house).parts),JSON.stringify(model.parts));
@@ -39,8 +39,8 @@ assert.equal(get("窗列").items.length,8);
 assert.ok(get("入口").at[2]>0);
 near(get("入口").at[0],0);
 const front=get("入口").host;
-assert.equal(front.role,"前");
-assert.equal(get("墙板").items.find(x=>x.top.role==="前").top.holes.length,3);
+eq(front.n,[0,0,1]);
+assert.equal(get("墙板").items.find(x=>x.top.n[2]>.99).top.holes.length,3);
 const frontWindows=get("窗列").items.filter(x=>x.host===front);
 assert.equal(frontWindows.length,2);
 assert(frontWindows[0].center<1&&frontWindows[1].center>3);
@@ -62,7 +62,7 @@ assert.equal(lowerGap.warnings.length,4);
 const gap=framework+"面组=围面(底,柱列,上移(底-移动(矩形(1,2).内部,0,0,2),2.5))\n";
 const open=compile(gap+"main=木板 铺 面组");
 assert.equal(open.warnings.length,1);
-eq(open.values.get("面组").items.map(x=>x.role),["后","右","左"]);
+eq(open.values.get("面组").items.map(x=>x.span),[0,1,3]);
 bad(gap+"main=木板 铺 面组.前",/前面/);
 const frame="框=整片(木板) 铺 (矩形(4,4).内部-矩形(2,2).内部)\n";
 assert.equal(compile(frame+"main=固定(框+木板(1,.1,1))").contacts.length,0);
@@ -101,11 +101,11 @@ near(run(func+door+"窗列=装窗(墙)\n").get("入口").center,2);
 near(compile(base+win+door+both,"入口").value.center,1);
 near(compile(base+win+door,"入口").value.center,2);
 near(run("忽略(参数)=苹果\n摆件=忽略(木窗() 贴 墙.底边.中点)\n"+door,"main=入口+摆件").get("入口").center,2);
-const cut="main = 木板 铺 (墙 - (入口 + 窗列).洞口)";
+const cut="main = 木板 铺 (墙 - (入口 + 窗列).外轮廓.内部)";
 near(area(compile(base+win+door+cut)),9);
-near(area(compile(base+door+"main = 木板 铺 (墙 - 入口.洞口)")),10);
+near(area(compile(base+door+"main = 木板 铺 (墙 - 入口.外轮廓.内部)")),10);
 const crowded=compile(base.replace("4, 3","2, 3")+win.replace("1, 1","0.9, 1").replace("每面=1","每面=4")+
-  "main = 木板 铺 (墙 - 窗列.洞口)");
+  "main = 木板 铺 (墙 - 窗列.外轮廓.内部)");
 eq(centers(crowded.values),[.25,.75,1.25,1.75]);
 near(area(crowded),4);
 for(const x of crowded.values.get("窗列").items)near(x.width,.9);

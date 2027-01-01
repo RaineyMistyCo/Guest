@@ -110,3 +110,97 @@
   }
   G.cut=cut;
 })();
+
+// Boundary overlay in the first region's local plane. Subdivide at crossings,
+// then retain edges with material on exactly one side. This also handles a
+// negative region with islands, which a list of rectangular cuts cannot express.
+(() => {
+  "use strict";
+  const G=GuestLang;
+  const {EPS,uv,xyz,area,add,sub,dot,len,face,unit,ring}=G.geo;
+  const det=(a,b)=>a[0]*b[1]-a[1]*b[0];
+  function inside(loop,p){
+    let hit=false;
+    for(let i=0;i<loop.length;i++){
+      const a=loop[i],b=loop[(i+1)%loop.length];
+      if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<a[0]+(p[1]-a[1])*(b[0]-a[0])/(b[1]-a[1]))hit=!hit;
+    }
+    return hit;
+  }
+  function combine(a,b,op,charge){
+    if(Math.abs(dot(a.n,b.n))<1-EPS||Math.abs(dot(sub(a.o,b.o),a.n))>EPS)throw Error("区域运算需要共面");
+    const edges=[],circles=new Map();
+    const key=p=>p.map(x=>Math.round(x/EPS)).join();
+    function project(f){
+      const rings=[f.pts,...f.holes].map(ps=>ps.map(p=>uv(a,p)));
+      [f.circle,...f.holes.map(ps=>ps.circle)].forEach((r,i)=>{
+        if(r)circles.set(rings[i].map(key).sort().join("/"),r);
+      });
+      for(const r of rings)r.forEach((p,i)=>{
+        const q=r[(i+1)%r.length],d=sub(q,p);
+        edges.push({p,d,ts:[0,1]});
+      });
+      return p=>inside(rings[0],p)&&!rings.slice(1).some(h=>inside(h,p));
+    }
+    const left=project(a),right=project(b);
+    const occupied=p=>op==="union"?left(p)||right(p):op==="intersection"?left(p)&&right(p):left(p)&&!right(p);
+    const n=edges.length;
+    charge(n*n);
+    for(const e of edges)for(const other of edges){
+      if(e===other)continue;
+      const delta=sub(other.p,e.p),den=det(e.d,other.d);
+      if(Math.abs(den)<EPS*EPS){
+        if(Math.abs(det(delta,e.d))<EPS*len(e.d)){
+          const t=(delta[0]*e.d[0]+delta[1]*e.d[1])/(e.d[0]**2+e.d[1]**2);
+          if(t>0&&t<1)e.ts.push(t);
+        }
+        continue;
+      }
+      const t=det(delta,other.d)/den,u=det(delta,e.d)/den;
+      if(t>0&&t<1&&u>=-EPS&&u<=1+EPS)e.ts.push(t);
+    }
+    const pending=new Map();
+    for(const {p,d,ts} of edges){
+      ts.sort((x,y)=>x-y);
+      for(let i=1;i<ts.length;i++){
+        const x=ts[i-1],y=ts[i];
+        if((y-x)*len(d)<EPS)continue;
+        charge(2*n);
+        const center=add(p,d,(x+y)/2),normal=unit([-d[1],d[0]]);
+        const l=occupied(add(center,normal,EPS/3)),r=occupied(add(center,normal,-EPS/3));
+        if(l===r)continue;
+        const from=add(p,d,l?x:y),to=add(p,d,l?y:x);
+        pending.set(key(from)+"/"+key(to),{from,to});
+      }
+    }
+    const outer=[],holes=[];
+    while(pending.size){
+      const poly=[];
+      let [id,e]=pending.entries().next().value;
+      for(;;){
+        pending.delete(id);poly.push(e.from);
+        if(key(e.to)===key(poly[0]))break;
+        charge(pending.size);
+        const next=[...pending].find(([,edge])=>key(edge.from)===key(e.to));
+        if(!next)throw Error("相交边界无法闭合");
+        [id,e]=next;
+      }
+      // Drop internal tessellation seams, so one straight edge remains selectable.
+      const corners=poly.filter((p,i)=>{
+        const a=sub(p,poly[(i+poly.length-1)%poly.length]),b=sub(poly[(i+1)%poly.length],p);
+        return Math.abs(det(a,b))>EPS*len(a)*len(b);
+      });
+      if(corners.length<3||Math.abs(area(corners))<EPS*EPS)continue;
+      (area(corners)>0?outer:holes).push(corners);
+    }
+    const radius=ps=>circles.size?circles.get(ps.map(key).sort().join("/")):undefined;
+    const world=ps=>ring(ps.map(([x,y])=>xyz(a,x,y)),radius(ps));
+    return outer.map(loop=>{
+      const f=face(world(loop),a.u,a.v,a.n,{supportKey:a.supportKey,support:a.support,
+        originKey:a.originKey,up:a.up,circle:radius(loop)});
+      f.holes=holes.filter(h=>inside(loop,h[0])).map(world);
+      return f;
+    });
+  }
+  G.regions={combine};
+})();

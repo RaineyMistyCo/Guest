@@ -12,30 +12,37 @@
   const {X,Y,Z,O,EPS,add,sub,cross,dot,len,unit,mid,basis,apply,dir,xyz,face,rect,edges,point,flat,group,moved,range,uv,area}=G.geo;
   const {shift,multiply}=G;
   const materials=new Map();
-  function stock(name,fields,defaults,hue,shape=name){
-    materials.set(name,{name,shape,keys:fields.split(" "),defaults,hue});
+  // A new stock chooses a process independently of the mesh used to draw it.
+  const sheet={grain:"u",fit:false,stagger:false,overlay:false,overlap:1,
+    path:"stretch",datum:"center",offset:0,mount:"xy"};
+  const board={grain:"v"},masonry={stagger:true};
+  const shingle={grain:"v",fit:true,overlay:true,overlap:1.06,path:"repeat",datum:"base"};
+  function stock(name,fields,defaults,hue,shape=name,process={},profile="box"){
+    const spec={name,shape,profile,keys:fields.split(" "),defaults,hue,process:{...sheet,...process}};
+    materials.set(name,spec);
+    return spec;
   }
-  stock("木板","宽 厚 深",[2,.16,.5],0);
-  stock("木梁","宽 厚 深",[2,.16,.16],1,"木板");
-  stock("木条","宽 厚 深",[1,.045,.045],1,"木板");
-  stock("软木条","宽 厚 深",[1,.06,.09],0,"木板");
-  stock("柱","直径 高",[.25,2.5],1);
-  stock("木柱","直径 高",[.25,2.5],1,"柱");
+  stock("木板","宽 厚 深",[2,.16,.5],0,"木板",board);
+  stock("木梁","宽 厚 深",[2,.16,.16],1,"木板",board);
+  stock("木条","宽 厚 深",[1,.045,.045],1,"木板",board);
+  stock("软木条","宽 厚 深",[1,.06,.09],0,"木板",board);
+  stock("柱","直径 高",[.25,2.5],1,"柱",{},"cylinder");
+  stock("木柱","直径 高",[.25,2.5],1,"柱",{},"cylinder");
   stock("玻璃","宽 厚 深",[1,.045,1],5);
-  stock("砖块","宽 厚 深",[.55,.14,.26],3,"砖");
-  stock("石块","宽 厚 深",[.72,.3,.42],9,"砖");
-  stock("砖","宽 厚 深",[.55,.14,.26],3);
+  stock("砖块","宽 厚 深",[.55,.14,.26],3,"砖",masonry);
+  stock("石块","宽 厚 深",[.72,.3,.42],9,"砖",masonry);
+  stock("砖","宽 厚 深",[.55,.14,.26],3,"砖",masonry);
   stock("土","宽 厚 深",[2,.2,2],13);
-  stock("瓦片","长 拱高 宽",[.56,.1,.36],3);
-  stock("脊瓦件","长 拱高 宽",[.56,.15,.36],3,"瓦片");
-  stock("绳子","长 直径",[1,.05],0,"绳");
-  for(const [name,h,w,y,d] of [["花",7,.36,.52,.36],["树",4,1.84,3,1.84],
-    ["松树",8,1.65,3,1.65],["石头",9,.6,.32,.5],["苹果",14,.28,.34,.28],
+  stock("瓦片","长 拱高 宽",[.56,.1,.36],3,"瓦片",shingle,"arched");
+  stock("脊瓦件","长 拱高 宽",[.56,.15,.36],3,"瓦片",{...shingle,offset:.17},"arched");
+  stock("绳子","长 直径",[1,.05],0,"绳",{},"cord");
+  for(const [name,h,w,y,d,process] of [["花",7,.36,.52,.36],["树",4,1.84,3,1.84],
+    ["松树",8,1.65,3,1.65],["石头",9,.6,.32,.5,masonry],["苹果",14,.28,.34,.28],
     ["球",6,.42,.42,.42],["灌木",4,1.05,.67,.86],["灯",6,.32,.54,.32]]){
-    stock(name,"大小",[1],h);
+    stock(name,"大小",[1],h,name,{...process,mount:"xz"},"prop");
     materials.get(name).size=[w,y,d];
   }
-  const item=(parts,extra={})=>({kind:"item",parts,...extra});
+  const item=(parts,extra={})=>({kind:"item",entity:"body",pose:shift(),parts,...extra});
   function requireNum(n){
     if(typeof n!=="number"||!Number.isFinite(n))throw Error("需要有限数值");
     return n;
@@ -47,13 +54,14 @@
   function create(spec,values,tint,material){
     const sizes=spec.keys.map((k,i)=>positive(values[i]??spec.defaults[i]));
     const [w,h,d]=sizes;
-    const dims=spec.size?spec.size.map(x=>x*w):spec.shape==="柱"?[w,h,w]:spec.shape==="绳"?[w,h,h]:[w,h,d];
+    const dims=spec.size?spec.size.map(x=>x*w):spec.profile==="cylinder"?[w,h,w]:spec.profile==="cord"?[w,h,h]:[w,h,d];
     if(material!==undefined&&!material?.stock)throw Error("材料需要一种物质");
     if(tint!==undefined&&tint.kind!=="color")throw Error("颜色需要色板中的名称");
     const substance=material?.stock?.name??spec.name;
     const hue=tint?.index??material?.parts[0].hue??spec.hue;
     const fields=Object.fromEntries(spec.keys.map((k,i)=>[k,sizes[i]]));
-    return item([{name:spec.shape,substance,hue,dims,m:shift(),weight:1}],{stock:spec,fields});
+    const process=material?.process??spec.process;
+    return item([{name:spec.shape,shape:spec.profile,substance,hue,dims,m:shift(),weight:1}],{stock:spec,process,fields});
   }
   function connections(v){
     const clusters=new Set(v.clusters);
@@ -61,22 +69,69 @@
       for(const cluster of connections(member))clusters.add(cluster);
     return clusters;
   }
+  // Bodies own geometry. An assembly publishes handles and named geometry
+  // in the same local frame without copying its children into the scene.
+  function component(props){
+    const source=props.get("实体"),anchor=props.get("基准"),extent=props.get("占位");
+    if(anchor!==undefined&&anchor.kind!=="point")throw Error("基准需要一个点");
+    if(extent!==undefined&&!G.geo.region(extent))throw Error("占位需要一个区域");
+    if(!props.has("实体"))return {kind:"record",props};
+    const parts=collect(source);
+    return item(parts,{entity:"assembly",props,pose:source.pose??shift(),
+      anchor:anchor?.p,clusters:[...connections(source)]});
+  }
   function move(v,m,instances=new Map()){
+    if(!v?.kind||["color","anchor","local"].includes(v.kind))return v;
+    if(instances.has(v))return instances.get(v);
+    const copy=x=>move(x,m,instances);
     const remap=()=>v.clusters?.map(ps=>ps.map(p=>instances.get(p)));
     if(v.kind==="group"){
-      const items=v.items.map(x=>move(x,m,instances));
-      return group(items,{closed:v.closed,frame:v.frame&&moved(v.frame,m),clusters:remap()});
+      const items=v.items.map(copy);
+      const result=group(items,{closed:v.closed,frame:v.frame&&copy(v.frame),clusters:remap()});
+      if(v.axes)result.axes=v.axes.map(a=>dir(m,a));
+      if(v.baseline){
+        const {host,o,d}=v.baseline;
+        result.baseline={host:copy(host),o:apply(m,o),d:dir(m,d)};
+      }
+      if(v.plan)result.plan={...v.plan,target:copy(v.plan.target)};
+      instances.set(v,result);
+      return result;
     }
-    if(v.kind!=="item")return moved(v,m);
-    const out={...v,parts:v.parts.map(p=>{
-      if(!instances.has(p))instances.set(p,{...p,m:multiply(m,p.m)});
-      return instances.get(p);
-    })};
-    if(v.clusters)out.clusters=remap();
-    for(const k of ["top","bottom","hole","contact","path"])if(v[k])out[k]=moved(v[k],m);
-    if(v.anchor)out.anchor=apply(m,v.anchor);
-    if(v.at)out.at=apply(m,v.at);
+    if(v.kind==="pairs")return {...v,a:copy(v.a),b:copy(v.b)};
+    if(v.kind!=="item"&&v.kind!=="record")return moved(v,m,instances);
+    const out={...v};
+    instances.set(v,out);
+    if(v.kind==="item"){
+      out.pose=multiply(m,v.pose);
+      out.parts=v.parts.map(p=>{
+        if(!instances.has(p))instances.set(p,{...p,m:multiply(m,p.m)});
+        return instances.get(p);
+      });
+      if(v.clusters)out.clusters=remap();
+      // The support is an external reference. Copying an installed component
+      // must not give its apertures a new, unrelated support identity.
+      for(const k of ["top","bottom","path"])if(v[k])out[k]=copy(v[k]);
+      for(const k of ["anchor","at"])if(v[k])out[k]=apply(m,v[k]);
+    }
+    if(v.props)out.props=new Map([...v.props].map(([k,x])=>[k,copy(x)]));
     return out;
+  }
+  function box(v,world=false){
+    if(v.kind!=="item")throw Error("包围盒需要实体或装配体");
+    const pose=world?shift():v.pose;
+    const parts=world?v.parts:G.transform(v.parts,G.geo.inverse(pose));
+    return {kind:"box",...G.bounds(parts),pose};
+  }
+  function feature(b,k){
+    const {min,max,center,pose,size:[w,,d]}=b;
+    const p=center.slice();
+    if(k==="顶端"||k==="顶面")p[1]=max[1];
+    else if(k==="底端"||k==="底面")p[1]=min[1];
+    else if(k==="左端")p[0]=min[0];
+    else if(k==="右端")p[0]=max[0];
+    else if(k!=="中心")throw Error("包围盒没有该特征 "+k);
+    if(k==="顶面"||k==="底面")return supportSurface(rect(w,d,apply(pose,p),dir(pose,X),dir(pose,Z),dir(pose,Y)),k==="顶面");
+    return point(apply(pose,p));
   }
   function place(v,p){
     const parts=collect(v);
@@ -85,10 +140,10 @@
     const anchor=v.anchor??(v.stock?apply(parts[0].m,O):[box.center[0],box.min[1],box.center[2]]);
     let m=shift(...sub(p.p,anchor));
     if(p.host?.n){
-      const n=p.host.n,u=p.host.u;
+      const n=p.host.up??p.host.n,u=p.host.u;
       m=multiply(basis(u,n,cross(u,n),p.p),shift(...anchor.map(x=>-x)));
     }
-    return move(v,m);
+    return {...move(v,m),at:p.p,host:p.host};
   }
   function collect(v){
     const parts=new Set();
@@ -99,43 +154,53 @@
     }
     return [...parts];
   }
+  // A bottom surface faces outwards. Locations derived from its sketch still
+  // use the object's local up axis. A flush installation uses the normal.
+  function supportSurface(f,top){
+    return top?f:{...f,up:f.n,n:G.geo.neg(f.n)};
+  }
   function footprint(v,top){
     const p=v.parts[0];
+    if(v.entity==="assembly"){
+      const body=v.props.get("实体");
+      if(body?.kind==="item")return (top?body.top:body.bottom)??footprint(body,top);
+    }
     if(!v.stock||v.parts.length!==1)throw Error("作品未公开支撑面");
     const [w,h,d]=p.dims;
-    if(v.stock.size||["绳","瓦片"].includes(p.name))throw Error("这个物件未公开平面支撑");
-    if(p.name==="柱"){
+    if(!["box","cylinder"].includes(p.shape))throw Error("这个物件未公开平面支撑");
+    if(p.shape==="cylinder"){
       const circle=G.geo.regular(64,w/2,[0,top?h:0,0],true);
-      return moved(circle,p.m);
+      return supportSurface(moved(circle,p.m),top);
     }
-    return rect(w,d,apply(p.m,[0,top?h:0,0]),dir(p.m,X),dir(p.m,Z),dir(p.m,Y));
+    return supportSurface(rect(w,d,apply(p.m,[0,top?h:0,0]),dir(p.m,X),dir(p.m,Z),dir(p.m,Y)),top);
   }
   function cover(template,f,ctx){
-    if(!template.stock||f.kind!=="face"||f.outline)throw Error("铺 需要材料和区域，请先取闭合轮廓的内部");
+    if(!template.stock||f.kind!=="face")throw Error("铺 需要材料和区域，请先取闭合轮廓的内部");
     const proto=template.parts[0],[w,t,d]=proto.dims;
-    const tile=proto.name==="瓦片",wood=proto.name==="木板";
-    const style={whole:template.whole,pitchX:wood||tile?d:w,pitchY:wood||tile?w:d,
-      fit:tile,stagger:["砖","石头"].includes(proto.name)};
-    const offset=template.onBottom||tile?0:-t;
+    const process=template.process;
+    const across=process.grain==="v";
+    const style={whole:template.whole,pitchX:across?d:w,pitchY:across?w:d,
+      fit:process.fit,stagger:process.stagger};
+    const offset=template.onBottom||process.overlay?0:-t;
     const cuts=G.cut(f,style,ctx.charge);
     ctx.make(cuts.length);
     const parts=cuts.map(({w:dx,h:dy,x,y,profile,col,row})=>{
       const origin=xyz(f,x,y,offset+t/2);
-      if(tile && Math.abs(profile.reduce((a,p)=>a+area(p),0)-dx*dy)<EPS){
+      if(process.overlay && Math.abs(profile.reduce((a,p)=>a+area(p),0)-dx*dy)<EPS){
         const m=basis(f.v,f.n,unit(cross(f.v,f.n)),xyz(f,x,y+dy/2,offset));
-        return {...proto,m,dims:[dy*1.06,t,dx]};
+        return {...proto,m,dims:[dy*process.overlap,t,dx]};
       }
       return {...proto,m:basis(f.u,f.v,f.n,origin),dims:[dx,dy,t],profile,infill:{col,row}};
     });
-    const layer=z=>moved(f,shift(...f.n.map(x=>z*x)));
-    return item(parts,{top:layer(offset+t),bottom:layer(offset)});
+    const layer=z=>moved({...f,up:f.n},shift(...f.n.map(x=>z*x)));
+    return item(parts,{pose:basis(f.u,f.n,f.v,f.o),top:layer(offset+t),bottom:supportSurface(layer(offset),false)});
   }
   function along(v,path,ctx){
     if(!v.stock||!["line","path","face"].includes(path.kind))throw Error("沿 需要材料和路径");
-    const part=v.parts[0],parts=[];
+    const part=v.parts[0],parts=[],process=v.process;
     // The curved stock is one continuous annular solid. The sampled rings
     // are only a tessellation for clipping, never independent straight beams.
-    if(path.circle&&part.name!=="瓦片"){
+    if(path.circle&&process.path==="stretch"){
       const half=part.dims[2]/2;
       const band=G.geo.inset(path,-half);
       if(path.circle>half+EPS)band.holes.push(G.geo.inset(path,half).pts);
@@ -147,13 +212,14 @@
       const axis=unit(sub(e.b,e.a)),s=part.dims;
       const up=Math.abs(dot(axis,Y))>.999?Z:Y;
       const z=unit(cross(axis,up)),y=cross(z,axis);
-      const count=part.name==="瓦片"?Math.ceil(e.length/s[0]):1;
+      const count=process.path==="stretch"?1:Math.ceil(e.length/s[0]);
+      const pitch=process.path==="segment"?s[0]:e.length/count;
       ctx.make(count);
       for(let i=0;i<count;i++){
-        const step=e.length/count,c=add(e.a,axis,step*(i+.5)),tile=part.name==="瓦片";
-        const seat=v.stock.name==="脊瓦件"?.17:0;
-        const m=basis(axis,y,z,add(c,y,tile?seat:-s[1]/2));
-        parts.push({...part,m,dims:[step*(tile?1.06:1),s[1],s[2]]});
+        const step=Math.min(pitch,e.length-i*pitch),c=add(e.a,axis,i*pitch+step/2);
+        const seat=process.offset-(process.datum==="base"?0:s[1]/2);
+        const m=basis(axis,y,z,add(c,y,seat));
+        parts.push({...part,m,dims:[step*process.overlap,s[1],s[2]]});
       }
     }
     return item(parts,{path});
@@ -162,10 +228,10 @@
   // Only use the bounding box to discard impossible pairs.
   function prisms({p,axes:[x,y,z]}){
     const [w,h,d]=p.dims;
-    if(!p.profile&&p.name!=="柱")return [{
+    if(!p.profile&&p.shape!=="cylinder")return [{
       axes:[x,y,z],normals:[x,y,z],center:apply(p.m,[0,h/2,0]),dims:p.dims
     }];
-    const column=p.name==="柱"&&!p.profile;
+    const column=p.shape==="cylinder"&&!p.profile;
     const rings=column?[Array.from({length:18},(_,i)=>{
       const angle=i*Math.PI/9;
       return [Math.sin(angle)*w/2,Math.cos(angle)*d/2];
@@ -177,6 +243,60 @@
       return {pts,depth:(column?h:d)/2,extrusion,axes:[extrusion,...tangents],
         normals:[extrusion,...tangents.map(e=>cross(e,extrusion))]};
     });
+  }
+  // Convex pieces used both by contact detection and plane sectioning.
+  function hulls(body,charge){
+    const result=[];
+    for(const p of collect(body)){
+      const axes=[X,Y,Z].map(a=>dir(p.m,a));
+      for(const h of prisms({p,axes})){
+        const [w,,d]=p.dims;
+        const ring=h.pts??[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,z])=>
+          add(add(h.center,axes[0],x*w/2),axes[2],z*d/2));
+        const n=h.extrusion??axes[1],half=h.depth??p.dims[1]/2;
+        const lo=ring.map(v=>add(v,n,-half)),hi=ring.map(v=>add(v,n,half));
+        charge(ring.length);
+        result.push({lo,hi});
+      }
+    }
+    return result;
+  }
+  function extreme(body,n,charge){
+    const points=hulls(body,charge).flatMap(({lo,hi})=>lo.concat(hi));
+    if(!points.length)throw Error("空物件没有极点");
+    let best=-Infinity,tip;
+    for(const p of points)if(dot(n,p)>best){best=dot(n,p);tip=p;}
+    return point(tip);
+  }
+  function sections(body,plane,charge){
+    let regions=[];
+    for(const {lo,hi} of hulls(body,charge)){
+      const pts=[];
+      function hit(a,b){
+        const u=dot(sub(a,plane.o),plane.n),v=dot(sub(b,plane.o),plane.n);
+        if(Math.abs(u)<EPS)pts.push(a);
+        else if(u*v<0)pts.push(add(a,sub(b,a),u/(u-v)));
+      }
+      lo.forEach((p,i)=>{
+        const j=(i+1)%lo.length;
+        hit(p,lo[j]);hit(hi[i],hi[j]);hit(p,hi[i]);
+      });
+      const unique=pts.filter((p,i)=>!pts.slice(0,i).some(q=>len(sub(p,q))<EPS));
+      if(unique.length<3)continue;
+      const center=G.geo.mean(unique);
+      const angle=p=>Math.atan2(dot(sub(p,center),plane.v),dot(sub(p,center),plane.u));
+      unique.sort((p,q)=>angle(p)-angle(q));
+      if(Math.abs(area(unique.map(p=>uv(plane,p))))<EPS*EPS)continue;
+      let f=face(unique,plane.u,plane.v,plane.n);
+      const rest=[];
+      for(const other of regions){
+        const union=G.regions.combine(f,other,"union",charge);
+        if(union.length===1)f=union[0];
+        else rest.push(other);
+      }
+      regions=[...rest,f];
+    }
+    return regions;
   }
   function support(prism,n){
     if(prism.pts){
@@ -220,7 +340,7 @@
         const axes=[...a.axes,...b.axes,...a.axes.flatMap(u=>b.axes.map(v=>cross(u,v)))];
         const delta=sub(b.c,a.c);
         if(axes.every(n=>Math.abs(dot(n,delta))<=radius(a,n)+radius(b,n)+EPS)){
-          if(a.p.profile||b.p.profile||a.p.name==="柱"||b.p.name==="柱"){
+          if(a.p.profile||b.p.profile||a.p.shape==="cylinder"||b.p.shape==="cylinder"){
             a.prisms??=prisms(a);b.prisms??=prisms(b);
             if(!a.prisms.some(x=>b.prisms.some(y=>overlaps(x,y,charge))))continue;
           }
@@ -232,5 +352,5 @@
     return result;
   }
   Object.assign(G,{colors,swatches,materials});
-  G.matter={item,connections,requireNum,positive,create,move,place,collect,footprint,cover,along,contacts};
+  G.matter={sections,extreme,component,box,feature,item,connections,requireNum,positive,create,move,place,collect,footprint,cover,along,contacts};
 })();

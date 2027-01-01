@@ -4,7 +4,7 @@
   "use strict";
   const G=GuestLang,{ops,constants,field,binary}=G.relations;
   const {group,flat}=G.geo;
-  const reserved=k=>ops.has(k)||constants.has(k);
+  const reserved=k=>ops.has(k)&&!ops.get(k).library||constants.has(k);
   function argumentsFor(node,keys,required){
     const slots=[];
     node.args.forEach(({expr,key},i)=>{
@@ -41,8 +41,8 @@
               n.slots=argumentsFor(n,params.map(p=>p.name),params.filter(p=>!p.fallback).length);
             }else if(ops.has(name)){
               const op=ops.get(name);
-              if(name==="折线"||name==="轮廓"){
-                if(n.args.some(a=>a.key))throw Error(name+" 按顺序接收点");
+              if(op.variadic){
+                if(n.args.some(a=>a.key))throw Error(name+" 请依次提供几何对象");
                 n.slots=n.args.map(a=>a.expr);
               }else n.slots=argumentsFor(n,op.keys,op.required);
             }else if(!constants.has(name)||n.explicit)throw Error("找不到名称 "+name);
@@ -142,6 +142,10 @@
       if(++depth>240)fail(n.start,"表达式展开超过 240 层");
       try{
         const go=a=>lower(a,env,path);
+        if(n.kind==="record"){
+          const fields=n.args.map(({key,expr})=>[key,go(expr)]);
+          return thunk(n,()=>G.matter.component(new Map(fields.map(([key,s])=>[key,s.read()]))),path);
+        }
         if(n.kind==="group")return go(n.inner);
         if(n.kind==="number")return thunk(n,()=>n.value,path);
         if(n.kind==="sign"){

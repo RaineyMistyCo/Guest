@@ -24,7 +24,7 @@
       G.walk(d.body,n=>{
         if(n.kind!=="call")return;
         const fn=program.defs.get(n.name);
-        const keys=G.ops.get(n.name)?.keys??fn?.params.map(p=>p.name);
+        const keys=fn?.params.map(p=>p.name)??G.ops.get(n.name)?.keys;
         n.args.forEach(({key,expr},i)=>offer(expr,key??keys?.[i]));
       });
     }

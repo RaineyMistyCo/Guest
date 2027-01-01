@@ -3,74 +3,8 @@
 (() => {
   "use strict";
   const G=GuestLang;
-  const {EPS,O,X,Y,Z,add,sub,dot,cross,len,mid,unit,basis,uv,xyz,range,area,
-    group,each,flat,face,point,pathPoint,edges,moved,apply,dir}=G.geo;
-  const {item,collect,move,place}=G.matter;
-
-  function walls(lower,posts,upper,ctx){
-    if(lower.kind!=="face"||posts.kind!=="group"||posts.closed===undefined)
-      throw Error("围面需要下界和沿有序轮廓布置的柱列");
-    const columns=posts.items.map(v=>{
-      const p=v.parts?.[0];
-      if(!p||v.parts.length!==1)throw Error("每个支撑需要可确定的柱脚和顶端");
-      return {o:apply(p.m,O),axis:dir(p.m,Y),height:p.dims[1],width:p.dims[0]};
-    });
-    const roof=flat(upper);
-    if(roof.some(f=>f.kind!=="face"))throw Error("上界需要一个或多个面");
-    const out=[], count=columns.length-(posts.closed?0:1);
-    // X,Z has the opposite winding to the upward normal. A mirrored
-    // base flips it back. Preserve front and left in the base's coordinates.
-    const handed=Math.sign(dot(cross(lower.u,lower.v),lower.n))||1;
-    const orient=handed*(Math.sign(area(columns.map(c=>uv(lower,c.o))))||1);
-    for(let i=0;i<count;i++){
-      const a=columns[i],b=columns[(i+1)%columns.length],origin=mid(a.o,b.o);
-      const u=unit(sub(b.o,a.o)),v=a.axis,n=unit(cross(u,v)).map(x=>x*orient);
-      const half=len(sub(b.o,a.o))/2,l=-half+a.width/2,r=half-b.width/2;
-      function skip(){ctx.warn("第 "+(i+1)+" 个跨度尚未闭合，保留其余构件");}
-      if(l>=r||dot(v,b.axis)<1-EPS||Math.abs(dot(u,v))>EPS||
-        [a,b].some(c=>Math.abs(dot(sub(c.o,lower.o),lower.n))>EPS)){skip();continue;}
-      const base=G.geo.section(lower,origin,u,l,r,ctx.charge);
-      if(base.length!==1||base[0][0]>l+EPS||base[0][1]<r-EPS){skip();continue;}
-      // Intersect the vertical section and each upper plane. Clip that line
-      // against real edges, including gaps and holes, before joining spans.
-      const segments=[];
-      for(const f of roof){
-        const height=dot(v,f.n);
-        if(Math.abs(height)<EPS)continue;
-        const y=dot(sub(f.o,origin),f.n)/height,slope=-dot(u,f.n)/height;
-        const start=add(origin,v,y),direction=add(u,v,slope);
-        for(const [x,end] of G.geo.section(f,start,direction,-half,half,ctx.charge))
-          segments.push([[x,y+x*slope],[end,y+end*slope]]);
-      }
-      segments.sort(([a],[b])=>a[0]-b[0]);
-      const ridge=[];
-      for(const [p,q] of segments){
-        if(ridge.length&&len(sub(ridge.at(-1),p))>EPS){ridge.length=0;break;}
-        if(!ridge.length)ridge.push(p);
-        ridge.push(q);
-      }
-      if(!ridge.length||ridge[0][0]>l+EPS||ridge.at(-1)[0]<r-EPS||
-        ridge[0][1]>a.height+EPS||ridge.at(-1)[1]>b.height+EPS){skip();continue;}
-      const at=x=>{
-        const [p,q]=segments.find(([p,q])=>p[0]<=x+EPS&&q[0]>=x-EPS);
-        return p[1]+(x-p[0])*(q[1]-p[1])/(q[0]-p[0]);
-      };
-      const left=at(l),right=at(r);
-      const cap=[[l,Math.min(left,a.height)]];
-      if(left>a.height+EPS)cap.push(ridge[0]);
-      cap.push(...ridge.filter(([x])=>x>l+EPS&&x<r-EPS));
-      if(right>b.height+EPS)cap.push(ridge.at(-1));
-      cap.push([r,Math.min(right,b.height)]);
-      if(cap.some(([,y])=>y<=EPS)){skip();continue;}
-      const pts=[[l,0],[r,0],...cap.reverse()].map(([x,y])=>add(add(origin,u,x),v,y));
-      const role=[["前",lower.v],["后",lower.v.map(x=>-x)],["右",lower.u],["左",lower.u.map(x=>-x)]]
-        .find(([,axis])=>dot(axis,n)>1-EPS)?.[0];
-      const reverse=dot(cross(u,v),n)<0;
-      if(reverse)pts.splice(0,pts.length,pts[1],pts[0],...pts.slice(2).reverse());
-      out.push(G.geo.simple(face(pts,reverse?u.map(x=>-x):u,v,n,{role,span:i})));
-    }
-    return group(out);
-  }
+  const {EPS,sub,dot,cross,unit,basis,uv,xyz,range,group,each,flat,pathPoint}=G.geo;
+  const {collect,move,place}=G.matter;
 
   // Intersect the available horizontal band with all overlapping footprints.
   function intervals(f,bottom,height,used,ctx){
@@ -102,8 +36,9 @@
     }
     return spans;
   }
-  function positions(f,y,w,h,count,used,preferred,ctx){
-    const spans=intervals(f,y,h,used,ctx);
+  function positions(f,y,w,h,count,used,preferred,ctx,limits){
+    let spans=intervals(f,y,h,used,ctx);
+    if(limits)spans=spans.map(([a,b])=>[Math.max(a,limits[0]),Math.min(b,limits[1])]).filter(([l,r])=>r>l+EPS);
     if(preferred!==undefined){
       if(!used.some(b=>b.y<y+h-EPS&&b.y+b.h>y+EPS&&b.l<preferred+w/2-EPS&&b.r>preferred-w/2+EPS))
         return [preferred];
@@ -124,7 +59,7 @@
         if(gap>=-EPS&&(best<0||gap>score+EPS)){best=j;score=gap;}
       });
       if(best<0){
-        const [a,b]=range(f.pts.map(p=>uv(f,p)),0);
+        const [a,b]=limits??range(f.pts.map(p=>uv(f,p)),0);
         return Array.from({length:count},(_,k)=>a+(k+.5)*(b-a)/count);
       }
       allocation[best]++;
@@ -135,73 +70,124 @@
     });
   }
 
+  function distribute(target,count,margin,ctx){
+    const plan={target,count};
+    const paths=target.baseline?[target]:each(target),points=[];
+    ctx.charge(paths.length*count);
+    if(paths.length*count>6000)throw Error("均布超过 6000 个位置");
+    for(const t of paths){
+      if(!count)continue;
+      if(t.baseline){
+        // Disjoint runs form one path for sampling, without crossing the gaps.
+        const total=t.items.reduce((s,e)=>s+e.length,0);
+        for(let j=0;j<count&&total>EPS;j++){
+          let s=total*ratio(j,false);
+          for(const e of t.items){
+            if(s<=e.length+EPS){points.push(pathPoint(e,Math.min(1,s/e.length)));break;}
+            s-=e.length;
+          }
+        }
+        continue;
+      }
+      if(!["face","path","line"].includes(t.kind))throw Error("均布需要路径");
+      const closed=t.kind==="face"||t.closed;
+      ctx.charge((t.pts?.length??1)*count);
+      for(let j=0;j<count;j++)points.push(pathPoint(t,ratio(j,closed)));
+    }
+    function ratio(i,closed){
+      return closed?i/count:margin?(i+1)/(count+1):count===1?.5:i/(count-1);
+    }
+    return group(points,{plan});
+  }
+
+  // An installation line supplies the support and longitudinal direction.
+  // Store occupied rectangles in world space so crossing baselines share them.
+  function basisFor(target,plan){
+    if(!plan){
+      const host=target.host;
+      if(target.kind!=="point"||host?.kind!=="face")throw Error("请在承载面上选取安装位置");
+      const [x,y]=uv(host,target.p);
+      return {host,f:host,x,y};
+    }
+    const base=target.baseline??{host:target.host,o:target.a,d:unit(sub(target.b,target.a))};
+    const {host,o,d}=base;
+    if(host?.kind!=="face")throw Error("基线缺少承载面");
+    const f={...host,u:d,v:unit(cross(cross(host.u,host.v),d))};
+    const limits=target.baseline?undefined:range([target.a,target.b].map(p=>uv(f,p)),0);
+    return {host,f,y:uv(f,o)[1],limits};
+  }
   function mount(template,target,ctx,install,order){
-    const plan=target.kind==="layout"?target:null;
-    const targets=plan?plan.target:target;
+    const plan=target.plan;
     const count=plan?plan.count:1;
     if(!count)return group([]);
     const parts=collect(template);
     if(!parts.length)throw Error("请提供要放置的物件");
-    if(template.kind==="group"&&!template.anchor)throw Error("组合放置需要用装件指定整体基准");
-    const extent=G.bounds(parts);
-    const shape=template.hole?.pts;
-    const anchor=template.anchor??[extent.center[0],extent.min[1],extent.center[2]];
-    const width=shape?range(shape,0):[extent.min[0],extent.max[0]];
-    const vertical=shape?range(shape,2):template.anchor?[extent.min[2],extent.max[2]]:[extent.min[1],extent.max[1]];
-    const w=width[1]-width[0],h=vertical[1]-vertical[0];
-    const many=targets.kind==="group"||plan, results=[];
-    for(const t of each(targets)){
-      ctx.make(count*parts.length);
-      if(plan&&!plan.byFace){
-        if(!["face","path","line"].includes(t.kind))throw Error("均布需要路径");
-        const closed=t.kind==="face"||t.closed;
-        for(let j=0;j<count;j++){
-          const ratio=closed?j/count:plan.margin?(j+1)/(count+1):count===1?.5:j/(count-1);
-          results.push(place(template,pathPoint(t,ratio)));
-        }
-        continue;
-      }
-      if(!install&&!plan){
-        if(t.kind!=="point")throw Error("在 需要位置，请选中心、顶点或均布");
-        results.push(place(template,t));continue;
-      }
-      const f=plan?t:t.host;
-      if(f?.kind!=="face")throw Error("请在承载面上选取安装位置");
-      const [x,y]=plan?[0,range(f.pts.map(p=>uv(f,p)),1)[0]+plan.bottom]:uv(f,t.p);
-      if(plan&&!edges(f).some(e=>[e.a,e.b].every(p=>Math.abs(uv(f,p)[1]-(y-plan.bottom))<EPS)))
-        throw Error("底边不水平，请明确安装基准");
-      const used=ctx.occupied.get(f.supportKey)??[];
-      ctx.charge(used.length*(used.length+1)+f.pts.length**2);
-      if(used.some(b=>b.order>order))throw Error("安装顺序与引用形成循环");
-      const centers=positions(f,y,w,h,count,used,plan?undefined:x,ctx);
-      for(const center of centers){
-        const o=xyz(f,center,y),m=multiplyFrame(f,o,anchor,!!template.anchor);
-        const placed=move(template,m);
-        const value=item(collect(placed),{hole:placed.hole,host:f,at:o,center,width:w,height:h,clusters:placed.clusters});
-        used.push({l:center-w/2,r:center+w/2,y,h,order});
-        results.push(value);
-      }
-      ctx.occupied.set(f.supportKey,used);
+    if(template.kind==="group")throw Error("组合放置需要指定整体基准");
+    const rows=plan?.target.baseline?[plan.target]:plan?each(plan.target):[];
+    const hasBaseline=t=>t.baseline||t.kind==="line"&&t.host?.kind==="face";
+    if(!(install||plan?.install)||plan&&!rows.some(hasBaseline)){
+      const items=each(target);
+      ctx.make(items.length*parts.length);
+      const placed=items.map(p=>{
+        if(p.kind!=="point")throw Error("在 需要位置，请选中心、顶点或均布");
+        return place(template,p);
+      });
+      return target.kind==="group"?group(placed,{closed:target.closed,frame:target.frame}):placed[0];
     }
-    return many?group(results,{closed:targets.closed,frame:targets.frame}):results[0];
+    const extent=G.bounds(parts);
+    const shape=template.props?.get("占位")?.pts;
+    const anchor=template.anchor??[extent.center[0],extent.min[1],extent.center[2]];
+    const vertical=template.process?.mount==="xy"?1:2;
+    const [l,r]=shape?range(shape,0):[extent.min[0],extent.max[0]];
+    const [low,high]=shape?range(shape,vertical):[extent.min[vertical],extent.max[vertical]];
+    const w=r-l,h=high-low,dx=(l+r)/2-anchor[0],dy=low-anchor[vertical];
+    const results=[];
+    for(const t of plan?rows:each(target)){
+      ctx.make(count*parts.length);
+      const {host,f,x,y,limits}=basisFor(t,plan);
+      const footprints=ctx.occupied.get(host.supportKey)??[];
+      ctx.charge(footprints.length*(footprints.length+1)+f.pts.length**2);
+      if(footprints.some(b=>b.order>order))throw Error("安装顺序与引用形成循环");
+      const used=footprints.map(({corners})=>{
+        const ps=corners.map(p=>uv(f,p)),[l,r]=range(ps,0),[y,top]=range(ps,1);
+        return {l,r,y,h:top-y};
+      });
+      const centers=positions(f,y+dy,w,h,count,used,plan?undefined:x+dx,ctx,limits);
+      for(const center of centers){
+        const o=xyz(f,center-dx,y),m=multiplyFrame(f,o,anchor,vertical);
+        const placed=move(template,m);
+        results.push({...placed,host,at:o,center,width:w,height:h});
+        const corners=[-w/2,w/2].flatMap(a=>[0,h].map(b=>xyz(f,center+a,y+dy+b)));
+        footprints.push({corners,order});
+      }
+      ctx.occupied.set(host.supportKey,footprints);
+    }
+    return target.kind==="group"||plan?group(results):results[0];
   }
-  function multiplyFrame(f,o,anchor,sketch){
-    const m=sketch?basis(f.u,f.n,f.v,o):basis(f.u,f.v,f.n,o);
+  function multiplyFrame(f,o,anchor,vertical){
+    const m=vertical===2?basis(f.u,f.n,f.v,o):basis(f.u,f.v,f.n,o);
     return G.multiply(m,G.shift(...anchor.map(x=>-x)));
   }
-  function subtract(v,cuts){
-    const out=each(v).map(f=>{
+  function subtract(v,cuts,ctx){
+    const holes=flat(cuts);
+    const out=flat(v).flatMap(f=>{
       if(f.kind!=="face")throw Error("只能从面上扣除区域");
-      const holes=f.holes.slice();
-      for(const hole of flat(cuts)){
-        if(hole.kind!=="face")throw Error("请提供区域或洞口");
-        if(hole.support&&hole.support!==f&&hole.support.supportKey!==f.supportKey)continue;
+      let regions=[f];
+      ctx.charge(holes.length);
+      for(const hole of holes){
+        if(hole.kind!=="face")throw Error("请提供平面区域");
+        if(hole.support&&hole.support.supportKey!==f.supportKey)continue;
+        ctx.charge(hole.pts.length);
         if(hole.pts.some(p=>Math.abs(dot(sub(p,f.o),f.n))>EPS))throw Error("不能跨平面扣除");
-        holes.push(hole.pts);
+        regions=regions.flatMap(base=>{
+          if(hole.holes.length)return G.regions.combine(base,hole,"difference",ctx.charge);
+          const ring=G.geo.ring(hole.pts.slice(),hole.circle);
+          return {...base,holes:[...base.holes,ring]};
+        });
       }
-      return {...f,holes};
+      return regions;
     });
-    return v.kind==="group"?group(out):out[0];
+    return v.kind==="group"?group(out,{axes:v.axes}):G.geo.pack(out);
   }
-  G.layout={walls,mount,subtract};
+  G.layout={mount,subtract,distribute};
 })();

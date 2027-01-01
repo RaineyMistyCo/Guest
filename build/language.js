@@ -102,6 +102,23 @@
       }
       return node;
     }
+    // An export name labels an expression. It does not introduce a local
+    // binding, so an export may use the same name as an existing local.
+    function record(){
+      const start=need("{").start,args=[],keys=new Set();
+      skip();
+      while(!at("}")){
+        const {value:key,start}=identifier();
+        if(keys.has(key))fail(start,"重复的公开属性 "+key);
+        keys.add(key);need("=");
+        args.push({key,start,expr:expression()});
+        if(at(","))take();
+        else if(!at("}"))need(";");
+        skip();
+      }
+      if(!args.length)fail(start,"请声明至少一个公开属性");
+      return {kind:"record",start,args,end:need("}").end};
+    }
     function binding(local=false){
       const {value:name,start}=identifier(), fn=at("(");
       if(local&&fn)fail(start,"局部定义只能绑定结果");
@@ -128,7 +145,10 @@
           names.add(d.name);locals.set(d.name,d);
           need(";");skip();
         }
-        take();need("(");body=expression();need(")");skip();need("}");
+        take();
+        if(at("{"))body=record();
+        else {need("(");body=expression();need(")");}
+        skip();need("}");
       }else body=expression();
       return {name,start,fn,params,locals,body,end:tokens[pos-1].end};
     }
