@@ -33,10 +33,10 @@ const {chromium}=require("playwright");
     assert.equal(await source.inputValue(),examples["杏子小屋"]);
     assert(await page.evaluate(()=>!!document.querySelector("#view").getContext("webgl2")));
     await shot("guest03");
-    await page.selectOption("#entry","连接四根柱顶的屋檐轮廓");
+    await page.selectOption("#entry","屋檐轮廓");
     await status("单独预览");
     assert.match(await page.textContent("#stats"),/草图/);
-    await page.selectOption("#entry","安装在前墙中央的木门");
+    await page.selectOption("#entry","正门");
     assert.match(await page.textContent("#stats"),/3 件/);
     await page.selectOption("#entry","main");
     await click("#library");
@@ -50,14 +50,14 @@ const {chromium}=require("playwright");
       if(name==="风车"||name==="吊桥")await shot(name);
       if(name==="屋顶缺口"){
         await status("第 3 项");
-        await source.fill(examples[name].replace("缺口沿前后方向的偏移量 = 2","缺口沿前后方向的偏移量 = 4"));
+        await source.fill(examples[name].replace("缺口前后偏移 = 2","缺口前后偏移 = 4"));
         await status("已生成");
       }
       await click("#library");
     }
     await page.getByRole("button",{name:/围面试验/}).click();
     assert.equal(await source.inputValue(),examples["围面试验"]);
-    assert.match(await source.inputValue(),/按路径排列的全部立柱\[\+1\]/);
+    assert.match(await source.inputValue(),/立柱组\[\+1\]/);
     assert.match(await page.textContent("#stats"),/14 件/);
     await shot("enclosure");
     await source.fill(examples["围面试验"].replace("边数=6","边数=8"));

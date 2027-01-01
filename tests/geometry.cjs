@@ -164,7 +164,7 @@ spec.process=original;
 assert(!G.ops.has("围面"));
 load("construction");
 assert(!G.ops.has("围面"));
-assert(G.library.get("生成沿立柱依次围合的所有侧面").source.includes("按路径排列的全部立柱[+1]"));
+assert(G.library.get("生成围合面").source.includes("立柱组[+1]"));
 near(area(read("围面(甲)","围面(x)=x\n"+frame)),16);
 const tilted=`底=矩形(4,4).内部
 脚=内退(底,.2)
