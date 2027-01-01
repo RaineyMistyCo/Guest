@@ -70,6 +70,12 @@
   const point=(p,host)=>({kind:"point",p,host});
   const line=(a,b,host)=>({kind:"line",a,b,host,length:len(sub(b,a))});
   const group=(items,meta={})=>({kind:"group",items,...meta});
+  // Only inherit structural metadata. A mapped group is not another layout
+  // plan and must not repeat the original installation.
+  const regroup=(source,items,more={})=>group(items,{
+    frame:source.frame,closed:source.closed,axes:source.axes,positions:source.positions,...more
+  });
+  class OpenBoundary extends Error {}
   const each=x=>x.kind==="group"?x.items:[x];
   const flat=x=>x.kind==="group"?x.items.flatMap(flat):[x];
   const sides=(ps,closed=true,host)=>ps.slice(0,closed?ps.length:-1).map((p,i)=>line(p,ps[(i+1)%ps.length],host));
@@ -83,7 +89,7 @@
       const d=pts.map(p=>cross(u,sub(p,o))).find(a=>len(a)>EPS);
       if(!d)throw Error("共线的点不能成面");
       n=unit(d);
-      if(dot(n,Y)<0)n=n.map(x=>-x);
+      if(dot(n,Y)<-EPS)n=n.map(x=>-x);
     }
     if(!v){
       v=unit(cross(n,u));
@@ -226,7 +232,7 @@
     else {
       const choices=[[b.b,b.a],[b.a,b.b]];
       const ok=choices.map(pair=>{try{return simple(face(pts.concat(pair)));}catch{return null;}}).filter(Boolean);
-      if(ok.length!==1)throw Error(ok.length?"两端的对应不唯一":"两边需要共面且不相交");
+      if(ok.length!==1)throw new OpenBoundary(ok.length?"两端的对应不唯一":"两边需要共面且不相交");
       pts=ok[0].pts;
     }
     const f=face(pts);
@@ -300,7 +306,7 @@
   Object.assign(G,{bounds,transform,shift,rotation,multiply,scale});
   G.geo={X,Y,Z,O,EPS,dot,cross,add,sub,len,unit,mid,mean,basis,apply,dir,xyz,uv,range,area,
     boundary,region,pack,neg,direction,plane,inverse,ring,
-    point,line,group,each,flat,sides,edges,face,rect,regular,inset,edgeRole,pathPoint,link,simple,moved,section};
+    point,line,group,regroup,OpenBoundary,each,flat,sides,edges,face,rect,regular,inset,edgeRole,pathPoint,link,simple,moved,section};
 })();
 
 // Spatial queries. All returned segments remember the region they were cut from.
@@ -513,22 +519,76 @@
     out.holes=region(v).holes.map(ps=>ps.map(one));
     return v.kind==="face"?out:boundary(out);
   }
-  function fill(v,charge){
-    if(region(v))return region(v);
+  // A directed seed fixes both the contour to look for and its local X axis.
+  // Split crossings, prune loose ends, then follow the one cycle through it.
+  function seededLoop(segments,base,charge){
+    const missing=()=>{throw new G.geo.OpenBoundary("找不到沿基边闭合的边界");};
+    if(base.kind==="group")missing();
+    if(base.kind!=="line")throw Error("填面的基边需要一条线段");
+    // Follow the handedness of the source board. Reflection reverses its
+    // winding, whereas rotation alone leaves it unchanged.
+    const frame=base.host;
+    if(frame?.n&&dot(cross(frame.u,frame.v),frame.n)>0)base=line(base.b,base.a,frame);
+    const links=new Map(),points=[];
+    function vertex(p){
+      charge(points.length);
+      let q=points.find(x=>near(x,p));
+      if(!q){q=p;points.push(q);links.set(q,new Set());}
+      return q;
+    }
+    const a=vertex(base.a),b=vertex(base.b);
+    const all=[base,...segments],cuts=all.map(e=>[e.a,e.b]);
+    for(let i=0;i<all.length;i++)for(let j=0;j<i;j++){
+      for(const hit of crossings(all[i],all[j],charge)){
+        const ps=hit.kind==="point"?[hit.p]:[hit.a,hit.b];
+        cuts[i].push(...ps);cuts[j].push(...ps);
+      }
+    }
+    for(const [i,ps] of cuts.entries()){
+      const e=all[i],d=sub(e.b,e.a);
+      const vs=[...new Set(ps.map(vertex))].sort((p,q)=>dot(sub(p,q),d));
+      if(!i&&vs.length!==2)missing();
+      for(let j=1;j<vs.length;j++){
+        links.get(vs[j-1]).add(vs[j]);links.get(vs[j]).add(vs[j-1]);
+      }
+    }
+    const ends=points.filter(p=>links.get(p).size===1);
+    for(const p of ends){
+      for(const q of links.get(p)){
+        links.get(q).delete(p);
+        if(links.get(q).size===1)ends.push(q);
+      }
+      links.get(p).clear();
+    }
+    if(!links.get(a).has(b))missing();
+    const ps=[a,b];
+    for(;;){
+      const next=links.get(ps.at(-1));
+      if(next.size!==2||ps.length>points.length)missing();
+      const q=[...next].find(x=>x!==ps.at(-2));
+      if(q===a)break;
+      ps.push(q);
+    }
+    const u=direction(base),n=unit(cross(u,sub(ps[2],b)));
+    return simple(face(ps,u,cross(n,u),n));
+  }
+  function fill(v,charge,base){
+    if(region(v)&&!base)return region(v);
     const segments=flat(v).flatMap(e=>{
       if(!["line","path"].includes(e.kind))throw Error("填面需要闭合边界");
       return edges(e);
     });
     charge(segments.length**2);
-    if(segments.length<3)throw Error("填面需要闭合边界");
+    if(base)return seededLoop(segments,base,charge);
+    if(segments.length<3)throw new G.geo.OpenBoundary("填面需要闭合边界");
     const first=segments.shift(),ps=[first.a,first.b];
     while(segments.length){
       const p=ps.at(-1),next=segments.filter(e=>near(e.a,p)||near(e.b,p));
-      if(next.length!==1)throw Error("填面边界未闭合或存在分支");
+      if(next.length!==1)throw new G.geo.OpenBoundary("填面边界未闭合或存在分支");
       const e=next[0];segments.splice(segments.indexOf(e),1);
       ps.push(near(e.a,p)?e.b:e.a);
     }
-    if(!near(ps.pop(),ps[0]))throw Error("填面边界未闭合");
+    if(!near(ps.pop(),ps[0]))throw new G.geo.OpenBoundary("填面边界未闭合");
     return simple(face(ps));
   }
   function loft(profiles,charge){
@@ -579,7 +639,7 @@
       }
     }
     const base=region(sections[0]);
-    return group(panels,base?{axes:[base.u,base.v]}:{});
+    return group(panels,base?{axes:[base.u,base.v],closed:sections.length===2}:{closed:false});
   }
   G.space={cutLine,offset,intersect,crossings,trim,project,fill,loft,distance,spans,slices};
 })();

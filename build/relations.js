@@ -13,7 +13,7 @@
     ops.set(name,{keys:keys.map(k=>k.replace("?","")),required,run});
   }
   function select(v,fn){
-    return v.kind==="group"?group(v.items.map(x=>select(x,fn)),{closed:v.closed,frame:v.frame}):fn(v);
+    return v.kind==="group"?G.geo.regroup(v,v.items.map(x=>select(x,fn))):fn(v);
   }
   function getPoint(x){
     if(x?.kind!=="point")throw Error("需要几何点");
@@ -26,7 +26,7 @@
   }
   function supported(v,host){
     if(host?.kind!=="face")return v;
-    if(v.kind==="group")return group(v.items.map(x=>supported(x,host)),{frame:v.frame,closed:v.closed});
+    if(v.kind==="group")return G.geo.regroup(v,v.items.map(x=>supported(x,host)));
     if(v.kind==="face")return {...v,support:host};
     if(v.region)return boundary(supported(v.region,host));
     return v;
@@ -49,15 +49,20 @@
   }
   function field(v,k,ctx){
     if(v.props?.has(k))return supported(v.props.get(k),v.host);
+    if(k==="轴线"){
+      if(v.kind==="line")return v;
+      if(v.path?.kind==="line")return v.path;
+      if(v.kind==="item")return link(ctx.read(v,"底端"),ctx.read(v,"顶端"));
+    }
     if(v.kind==="group"){
       if(k==="数量")return v.items.length;
-      if(["前","后","左","右"].includes(k)&&v.items.every(x=>x.kind==="face")){
-        const [u,w]=v.axes??[X,Z],axis={前:w,后:neg(w),左:neg(u),右:u}[k];
-        const matches=v.items.filter(f=>dot(axis,f.n)>1-EPS);
+      if(["前","后","左","右"].includes(k)&&flat(v).every(x=>x.kind==="face")){
+        const [u,w]=v.axes??(v.frame?.u?[v.frame.u,v.frame.v]:[X,Z]),axis={前:w,后:neg(w),左:neg(u),右:u}[k];
+        const matches=flat(v).filter(f=>dot(axis,f.n)>1-EPS);
         if(matches.length!==1)throw Error("找不到唯一的"+k+"面");
         return matches[0];
       }
-      return group(v.items.map(x=>ctx.read(x,k)),{closed:v.closed,frame:v.frame,axes:v.axes});
+      return G.geo.regroup(v,v.items.map(x=>ctx.read(x,k)));
     }
     if(v.kind==="box"){
       if(["宽","高","深"].includes(k))return v.size["宽高深".indexOf(k)];
@@ -140,8 +145,8 @@
   op("投影","目标 基准 方向?",(ctx,v,f,d)=>select(v,x=>G.space.project(x,f,d,ctx.charge)));
   op("延伸","目标 边界 边?",(ctx,v,f,e)=>select(v,x=>G.space.trim(x,f,true,ctx.charge,e)));
   op("修剪","目标 边界",(ctx,v,f)=>select(v,x=>G.space.trim(x,f,false,ctx.charge)));
-  op("填面","边界 孔?",(ctx,v,holes)=>{
-    const f=G.space.fill(v,ctx.charge);
+  op("填面","边界 孔? 基边?",(ctx,v,holes,base)=>{
+    const f=G.space.fill(v,ctx.charge,base);
     return holes?G.layout.subtract(f,select(holes,h=>G.space.fill(h,ctx.charge)),ctx):f;
   });
   op("放样","",(ctx,...sections)=>G.space.loft(sections,ctx.charge));
@@ -153,18 +158,11 @@
   op("垂直于","目标 基准",(_,v,f)=>relation(v,f,false));
   op("极点","目标 方向",(ctx,v,d)=>select(v,x=>G.matter.extreme(x,direction(d),ctx.charge)));
   op("取点","路径 比例",(_,v,t)=>select(v,x=>pathPoint(x,requireNum(t))));
-  op("逐对","甲 乙",(_,a,b)=>{
-    if(a.kind!=="group"||b.kind!=="group"||a.items.length!==b.items.length)throw Error("逐对需要两组等长的对象");
-    return {kind:"pairs",a,b};
-  });
-  op("连","甲 乙?",(_,a,b)=>{
-    const explicit=a.kind==="pairs";
-    if(explicit)({a,b}=a);
-    if(!b)throw Error("连 需要两个目标");
+  op("连","甲 乙",(_,a,b)=>{
     if(a.kind==="group"&&b.kind==="group"){
-      if(!explicit&&(!a.frame||a.frame.originKey!==b.frame?.originKey||!a.frame.originKey))throw Error("独立的两组请用 逐对 指明对应");
+      if(!a.frame?.originKey||a.frame.originKey!==b.frame?.originKey)throw Error("独立的两组请用 连(甲[], 乙[]) 指明对应");
       if(a.items.length!==b.items.length)throw Error("目标数量不同");
-      return group(a.items.map((v,i)=>link(v,b.items[i])),{frame:a.frame,closed:a.closed});
+      return G.geo.regroup(a,a.items.map((v,i)=>link(v,b.items[i])));
     }
     return select(a,x=>select(b,y=>link(x,y)));
   });
@@ -236,8 +234,9 @@
     if(op==="+"){
       const members=[...each(a),...each(b)];
       ctx.charge(members.length);
-      const kinds=new Set(members.map(v=>v.kind));
-      if(kinds.size>1||members.some(v=>!["item","line","point","path","face","group"].includes(v.kind)))
+      const leaves=members.flatMap(flat),kinds=new Set(leaves.map(v=>v.kind));
+      ctx.charge(leaves.length);
+      if(kinds.size>1||leaves.some(v=>!["item","line","point","path","face","color"].includes(v.kind)))
         throw Error("只能组合物件或同类几何");
       const clusters=[...new Set([...(a.clusters??[]),...(b.clusters??[])])];
       return group([...new Set(members)],{clusters});

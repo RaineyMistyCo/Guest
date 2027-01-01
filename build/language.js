@@ -12,7 +12,7 @@
     }
   }
   const words = new Set(["在","沿","铺","贴"]);
-  const punctuation = {"，":",","（":"(","）":")","。":".","．":".","＝":"=","＋":"+","－":"-","×":"*","÷":"/","；":";","｛":"{","｝":"}"};
+  const punctuation = {"，":",","（":"(","）":")","。":".","．":".","＝":"=","＋":"+","－":"-","×":"*","÷":"/","；":";","｛":"{","｝":"}","［":"[","］":"]","【":"[","】":"]"};
   const prec = new Map([["+",2],["-",2],["*",3],["/",3],...[...words].map(k=>[k,1])]);
   const isID = s => /^[\p{L}_][\p{L}\p{N}_]*$/u.test(s);
   function parse(source) {
@@ -87,9 +87,20 @@
         node={kind:"call",start,name:id.value,explicit,args,end:tokens[pos-1].end};
       }
       let chain=0;
-      while(at(".")||prec.get(peek().value)>min){
+      while(at(".")||at("[")||prec.get(peek().value)>min){
         if(++chain>96)fail(start,"表达式过长，请为中间结果命名");
-        if(at(".")){
+        if(at("[")){
+          const bracket=take();
+          let offset=0;
+          if(!at("]")){
+            if(!at("+")&&!at("-"))fail(peek().start,"相对位置请写 []、[+1] 或 [-1]，不使用固定下标");
+            const sign=take().value==="-"?-1:1,amount=peek();
+            if(!/^\d+$/.test(amount.value)||!Number.isSafeInteger(Number(amount.value)))
+              fail(amount.start,"位置偏移需要整数");
+            offset=sign*Number(take().value);
+          }
+          node={kind:"each",base:node,start,at:bracket.start,offset,end:need("]").end};
+        }else if(at(".")){
           take();
           const key=identifier();
           node={kind:"field",start,at:key.start,base:node,key:key.value,end:key.end};

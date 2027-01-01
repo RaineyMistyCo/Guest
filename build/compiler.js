@@ -4,7 +4,33 @@
   "use strict";
   const G=GuestLang,{ops,constants,field,binary}=G.relations;
   const {group,flat}=G.geo;
-  const reserved=k=>ops.has(k)&&!ops.get(k).library||constants.has(k);
+  const library=new Map(),plans=new WeakMap();
+  const reserved=k=>ops.has(k)||constants.has(k);
+
+  // Brackets bind to the nearest call or spatial operator. Fields and
+  // arithmetic in its arguments run at the selected position. A nested call
+  // owns its own positions, so a group of groups stays a group of groups.
+  function plan(root){
+    if(!root)return;
+    const selectors=[],varying=new Set();
+    function visit(n){
+      if(!n)return;
+      const boundary=n.kind==="call"&&n.explicit||n.kind==="record"||
+        n.kind==="binary"&&["在","沿","铺","贴"].includes(n.op);
+      if(n!==root&&boundary){plan(n);return;}
+      const start=selectors.length;
+      if(n.kind==="each"){
+        plan(n.base);
+        selectors.push(n);
+      }else{
+        for(const {expr} of n.args??[])visit(expr);
+        for(const child of [n.inner,n.base,n.left,n.right])visit(child);
+      }
+      if(selectors.length>start)varying.add(n);
+    }
+    visit(root);
+    if(selectors.length)plans.set(root,{selectors,varying});
+  }
   function argumentsFor(node,keys,required){
     const slots=[];
     node.args.forEach(({expr,key},i)=>{
@@ -23,6 +49,7 @@
     function inspect(owner,node,scope){
       const dependencies=graph.get(owner);
       try{
+        plan(node);
         G.walk(node,n=>{
           if(n.kind!=="call")return;
           const name=n.name;
@@ -32,10 +59,11 @@
             if(bound.body)dependencies.add(bound);
             return;
           }
-          const def=defs.get(name);
+          const def=defs.get(name)??library.get(name);
           try{
             if(def){
-              dependencies.add(def);
+              if(!def.library)dependencies.add(def);
+              else n.libraryDef=def;
               if(def.fn!==n.explicit)throw Error(def.fn?"函数 "+name+" 需要括号":"不能调用数值或作品 "+name);
               const params=def.params;
               n.slots=argumentsFor(n,params.map(p=>p.name),params.filter(p=>!p.fallback).length);
@@ -81,6 +109,26 @@
     else if(defs.has(entry))visit(defs.get(entry));
     return graph;
   }
+  // Library functions are parsed and checked in their own lexical scope.
+  // Only the named export is visible from a project, which can shadow it.
+  function defineLibrary(name,source){
+    const module=G.parse(source);
+    check(module,"main");
+    const exported=module.defs.get(name);
+    if(!exported?.fn)throw Error("构造库缺少函数 "+name);
+    for(const d of module.defs.values()){
+      if(!d.fn)throw Error("库的顶层只接受函数");
+      d.library=true;
+      for(const expr of [d.body,...d.params.map(p=>p.fallback),...[...d.locals.values()].map(v=>v.body)]){
+        G.walk(expr,n=>{
+          n.inLibrary=true;
+          if(n.kind==="call"&&n.explicit&&module.defs.has(n.name))n.libraryDef=module.defs.get(n.name);
+        });
+      }
+    }
+    exported.source=source;
+    library.set(name,exported);
+  }
   function lexical(a,b){
     const n=Math.min(a.path.length,b.path.length);
     for(let i=0;i<n;i++)if(a.path[i]!==b.path[i])return a.path[i]-b.path[i];
@@ -91,9 +139,14 @@
     const program=G.parse(source),{defs,fail}=program;
     const graph=check(program,entry);
     let work=0,size=0,current=0;
-    const reads=new WeakMap(),warnings=[],occupied=new Map();
+    const reads=new WeakMap(),sizes=new WeakMap(),warnings=[],occupied=new Map();
+    function sizeOf(v){
+      if(v.kind!=="group")return 1;
+      if(!sizes.has(v))sizes.set(v,1+v.items.reduce((sum,x)=>sum+sizeOf(x),0));
+      return sizes.get(v);
+    }
     const ctx={
-      occupied,
+      occupied,later:(a,b)=>lexical(a,b)>0,
       warn:message=>warnings.push({at:current,message}),
       charge(n=1){
         if(!Number.isFinite(n)||(work+=n)>3000000)throw Error("超出几何计算预算（3,000,000）");
@@ -108,12 +161,13 @@
       }
     };
     const schedules=[],expanded=new Map(),scope=new Map();
-    let nodes=0,depth=0;
+    let nodes=0,depth=0,mapping=0;
     function thunk(ast,fn,path){
       let state=0,result;
-      const at=ast.at??ast.start;
+      const at=ast.inLibrary?path[0]:ast.at??ast.start;
       function read(){
         if(state===2)return result;
+        if(state===3)throw result;
         if(state===1)fail(at,"安装顺序与引用形成循环");
         state=1;
         const last=current;current=at;
@@ -125,23 +179,109 @@
           state=2;return result;
         }catch(e){
           if(e instanceof G.Diagnostic)throw e;
+          if(mapping&&e instanceof G.geo.OpenBoundary){state=3;result=e;throw e;}
           fail(at,e.message);
         }finally{current=last;}
       }
       return {read,path,get ready(){return state===2;}};
     }
-    function lazyBinding(def,env,path){
+    // A binding may be used only by an empty batch. Discover its source
+    // order now, but reserve space only if some caller actually has a row.
+    const active=queue=>!queue.enabled||queue.enabled();
+    function binding(build,queue){
+      const users=new Set(),local=[];
+      local.enabled=()=>users.has(schedules)||[...users].some(active);
       let slot;
-      return ()=>{
-        if(!slot)slot=lower(def.body,env,path);
+      return (caller=queue)=>{
+        users.add(caller);
+        if(!slot){
+          slot=build(local);
+          queue.push(...local);
+        }
         return slot;
       };
     }
-    function lower(n,env,path){
+    function lazyBinding(def,env,path,jobs=schedules){
+      return binding(local=>lower(def.body,env,path,null,local),jobs);
+    }
+    function schedule(jobs,slot){
+      slot.enabled=jobs.enabled;
+      jobs.push(slot);
+    }
+    function runScheduled(slots){
+      slots.sort(lexical);
+      for(const slot of slots)if(active(slot))slot.read();
+    }
+    function mapped(n,env,path,{selectors,varying},jobs){
+      const sources=selectors.map(s=>lower(s.base,env,path,null,jobs));
+      const shared=new Map(),trail=[...path,n.start];
+      // Link one invocation before sorting. This discovers earlier global
+      // installations referenced only inside a function. Keep its own jobs
+      // local until a valid row exists. Unused parameters stay lazy.
+      function invocation(index){
+        const row={values:new Map(),varying,shared,path},local=[];
+        if(!index)local.enabled=()=>active(jobs)&&domain().end>domain().start;
+        const result=lower(n,env,[...trail,index],row,local);
+        return {result,local,row};
+      }
+      const firstCall=invocation(0);
+      let bounds;
+      function domain(){
+        if(bounds)return bounds;
+        const inputs=sources.map((s,j)=>{
+          const value=s.read();
+          if(value.kind!=="group")fail(selectors[j].inLibrary?trail[0]:selectors[j].at,"方括号需要一组有序成员");
+          return value;
+        });
+        const first=inputs[0],count=first.items.length;
+        let start=0,end=count;
+        inputs.forEach((v,j)=>{
+          if(v.items.length!==count)fail(selectors[j].inLibrary?trail[0]:selectors[j].at,"方括号对应的组必须等长");
+          if(v.closed)return;
+          start=Math.max(start,-selectors[j].offset);
+          end=Math.min(end,count-selectors[j].offset);
+        });
+        return bounds={inputs,first,count,start,end};
+      }
+      const task=thunk(n,()=>{
+        const {inputs,first,count,start,end}=domain();
+        ctx.charge(count*inputs.length);
+        const items=[],positions=[];
+        for(let i=start;i<end;i++){
+          const {result,local,row}=items.length?invocation(i):firstCall;
+          selectors.forEach((pick,j)=>{
+            const source=inputs[j],k=source.closed?(i+pick.offset%count+count)%count:i+pick.offset;
+            row.values.set(pick,source.items[k]);
+          });
+          positions.push(first.positions?.[i]??i);
+          mapping++;
+          try{
+            runScheduled(local);
+            const value=result.read();
+            ctx.charge(sizeOf(value));
+            items.push(value);
+          }catch(e){
+            if(!(e instanceof G.geo.OpenBoundary))throw e;
+            ctx.warn("第 "+(i+1)+" 项"+e.message+"，保留其余结果");
+            items.push(group([]));
+          }finally{mapping--;}
+        }
+        return G.geo.regroup(first,items,{positions,closed:inputs.every(v=>v.closed)});
+      },trail);
+      schedule(jobs,task);
+      return task;
+    }
+    function lower(n,env,path,row,jobs=schedules){
+      if(row&&!row.varying.has(n)){
+        if(!row.shared.has(n))row.shared.set(n,lower(n,env,row.path,null,jobs));
+        return row.shared.get(n);
+      }
       if(++nodes>40000)fail(n.start,"表达式展开超过 40,000 个节点");
       if(++depth>240)fail(n.start,"表达式展开超过 240 层");
       try{
-        const go=a=>lower(a,env,path);
+        if(!row&&plans.has(n))return mapped(n,env,path,plans.get(n),jobs);
+        if(n.kind==="each")return thunk(n,()=>row.values.get(n),path);
+        const go=a=>lower(a,env,path,row,jobs);
         if(n.kind==="record"){
           const fields=n.args.map(({key,expr})=>[key,go(expr)]);
           return thunk(n,()=>G.matter.component(new Map(fields.map(([key,s])=>[key,s.read()]))),path);
@@ -157,25 +297,24 @@
         }
         if(n.kind==="binary"){
           const a=go(n.left),b=go(n.right);
-          const slot=thunk(n,()=>binary(ctx,n.op,a.read(),b.read(),slot.order),[...path,n.at]);
-          if(n.op==="贴"||n.op==="在")schedules.push(slot);
+          const slot=thunk(n,()=>binary(ctx,n.op,a.read(),b.read(),slot),[...path,n.at]);
+          if(n.op==="贴"||n.op==="在")schedule(jobs,slot);
           return slot;
         }
-        if(env.has(n.name))return env.get(n.name)();
+        if(env.has(n.name))return env.get(n.name)(jobs);
         if(constants.has(n.name))return thunk(n,()=>constants.get(n.name),path);
-        const d=defs.get(n.name);
-        if(d&&!d.fn)return scope.get(n.name)();
+        const d=n.libraryDef??defs.get(n.name);
+        if(d&&!d.fn)return scope.get(n.name)(jobs);
         if(d){
           const local=new Map(),trail=[...path,n.start];
           d.params.forEach((p,i)=>{
             const expr=n.slots[i];
             const defaults=expr?null:new Map(local);
-            let child;
-            // An unused argument must not reserve a space on a support.
-            local.set(p.name,()=>child??=(expr?go(expr):lower(p.fallback,defaults,trail)));
+            local.set(p.name,binding(queue=>expr?lower(expr,env,path,row,queue):
+              lower(p.fallback,defaults,trail,null,queue),jobs));
           });
-          for(const [name,binding] of d.locals)local.set(name,lazyBinding(binding,local,trail));
-          const body=lower(d.body,local,trail);
+          for(const [name,binding] of d.locals)local.set(name,lazyBinding(binding,local,trail,jobs));
+          const body=lower(d.body,local,trail,null,jobs);
           return thunk(n,()=>{
             const value=body.read();
             // Each work invocation has its own physical instance, even when
@@ -195,8 +334,8 @@
     }
     for(const [name,d] of defs)if(!d.fn){
       const get=lazyBinding(d,new Map(),[]);
-      scope.set(name,()=>{
-        const slot=get();expanded.set(name,slot);return slot;
+      scope.set(name,caller=>{
+        const slot=get(caller);expanded.set(name,slot);return slot;
       });
     }
     const target=defs.get(entry);
@@ -209,9 +348,7 @@
       mark(defs.get("main"));
       if(active.has(target)){check(program,"main");scope.get("main")();}
     }
-    schedules.sort(lexical);
-    schedules.forEach((slot,i)=>slot.order=i);
-    for(const slot of schedules)slot.read();
+    runScheduled(schedules.splice(0));
     const value=root?.read()??group([]);
     let parts=[],sketch=[];
     if(root){
@@ -235,5 +372,5 @@
       contacts:[...joints.values()],body:defs.get(entry)?.body,
       values:new Map([...expanded].filter(([,s])=>s.ready).map(([k,s])=>[k,s.read()]))};
   }
-  Object.assign(G,{compile,reserved,ops});
+  Object.assign(G,{compile,reserved,ops,library,defineLibrary});
 })();

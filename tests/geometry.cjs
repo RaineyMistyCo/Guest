@@ -147,7 +147,7 @@ for(const order of [line+single,single+line]){
   near(out.get("单").center,before?2:3);
   near(out.get("列").items[0].center,before?3:1.25);
 }
-assert.equal(read("连(逐对(均布(甲.底边,2),均布(甲.顶边,2)))",frame).items.length,2);
+assert.equal(read("连(均布(甲.底边,2)[],均布(甲.顶边,2)[])",frame).items.length,2);
 
 // Process descriptors can be reused by stock with a different name and mesh.
 const pathExpr=" 沿 线段(点(0,0),点(2.5,0))";
@@ -163,7 +163,8 @@ spec.process=original;
 // No construction vocabulary is needed by the core. The library is replaceable.
 assert(!G.ops.has("围面"));
 load("construction");
-assert(G.ops.get("围面").library);
+assert(!G.ops.has("围面"));
+assert(G.library.get("围面").source.includes("立柱组[+1]"));
 near(area(read("围面(甲)","围面(x)=x\n"+frame)),16);
 const tilted=`底=矩形(4,4).内部
 脚=内退(底,.2)

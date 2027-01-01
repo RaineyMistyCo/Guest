@@ -87,7 +87,7 @@
     const remap=()=>v.clusters?.map(ps=>ps.map(p=>instances.get(p)));
     if(v.kind==="group"){
       const items=v.items.map(copy);
-      const result=group(items,{closed:v.closed,frame:v.frame&&copy(v.frame),clusters:remap()});
+      const result=G.geo.regroup(v,items,{frame:v.frame&&copy(v.frame),clusters:remap()});
       if(v.axes)result.axes=v.axes.map(a=>dir(m,a));
       if(v.baseline){
         const {host,o,d}=v.baseline;
@@ -97,7 +97,6 @@
       instances.set(v,result);
       return result;
     }
-    if(v.kind==="pairs")return {...v,a:copy(v.a),b:copy(v.b)};
     if(v.kind!=="item"&&v.kind!=="record")return moved(v,m,instances);
     const out={...v};
     instances.set(v,out);
@@ -245,10 +244,23 @@
     });
   }
   // Convex pieces used both by contact detection and plane sectioning.
-  function hulls(body,charge){
+  function hulls(body,charge,plane){
     const result=[];
     for(const p of collect(body)){
       const axes=[X,Y,Z].map(a=>dir(p.m,a));
+      // An axial slice through round stock is a rectangle. Its width is the
+      // chord of the design circle, independent of the collision tessellation.
+      if(plane&&!p.profile&&p.shape==="cylinder"&&Math.abs(dot(axes[1],plane.n))<EPS){
+        const center=apply(p.m,O),distance=dot(sub(plane.o,center),plane.n);
+        const r=p.dims[0]/2;
+        if(Math.abs(distance)>=r-EPS)continue;
+        const foot=add(center,plane.n,distance),axis=unit(cross(axes[1],plane.n));
+        const half=Math.sqrt(r*r-distance*distance);
+        const lo=[add(foot,axis,-half),add(foot,axis,half)];
+        result.push({lo,hi:lo.map(q=>add(q,axes[1],p.dims[1]))});
+        charge(4);
+        continue;
+      }
       for(const h of prisms({p,axes})){
         const [w,,d]=p.dims;
         const ring=h.pts??[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,z])=>
@@ -270,7 +282,7 @@
   }
   function sections(body,plane,charge){
     let regions=[];
-    for(const {lo,hi} of hulls(body,charge)){
+    for(const {lo,hi} of hulls(body,charge,plane)){
       const pts=[];
       function hit(a,b){
         const u=dot(sub(a,plane.o),plane.n),v=dot(sub(b,plane.o),plane.n);

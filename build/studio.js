@@ -21,10 +21,10 @@
     const text=source.value;
     $("lines").textContent=Array.from({length:text.split("\n").length},(_,i)=>i+1).join("\n");
     const escape=s=>s.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
-    const syntax=/#[^\n]*|\/\/[^\n]*|[\p{L}_][\p{L}\p{N}_]*|\d+(?:\.\d+)?|\.\d+/gu;
+    const syntax=/#[^\n]*|\/\/[^\n]*|\[(?:[+-]\d+)?\]|[\p{L}_][\p{L}\p{N}_]*|\d+(?:\.\d+)?|\.\d+/gu;
     $("ink").innerHTML=escape(text).replace(syntax,t=>{
       const tag=/^[#/]/.test(t)?"em":/^[.\d]/.test(t)?"i":
-        ["main","在","铺","沿","贴","返回"].includes(t)?"strong":G.ops.has(t)?"b":null;
+        t.startsWith("[")||["main","在","铺","沿","贴","返回"].includes(t)?"strong":G.ops.has(t)||G.library.has(t)?"b":null;
       return tag?"<"+tag+">"+t+"</"+tag+">":t;
     })+"\n";
     scroll();

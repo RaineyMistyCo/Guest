@@ -23,7 +23,7 @@
       offer(d.body,d.name);
       G.walk(d.body,n=>{
         if(n.kind!=="call")return;
-        const fn=program.defs.get(n.name);
+        const fn=program.defs.get(n.name)??G.library.get(n.name);
         const keys=fn?.params.map(p=>p.name)??G.ops.get(n.name)?.keys;
         n.args.forEach(({key,expr},i)=>offer(expr,key??keys?.[i]));
       });

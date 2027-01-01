@@ -72,7 +72,7 @@
 
   function distribute(target,count,margin,ctx){
     const plan={target,count};
-    const paths=target.baseline?[target]:each(target),points=[];
+    const paths=pathsOf(target),points=[];
     ctx.charge(paths.length*count);
     if(paths.length*count>6000)throw Error("均布超过 6000 个位置");
     for(const t of paths){
@@ -97,7 +97,12 @@
     function ratio(i,closed){
       return closed?i/count:margin?(i+1)/(count+1):count===1?.5:i/(count-1);
     }
-    return group(points,{plan});
+    const single=paths.length===1?paths[0]:null;
+    return group(points,{plan,closed:!!(single?.closed||single?.kind==="face"),
+      frame:single&&(G.geo.region(single)??single.host??single.baseline?.host)});
+  }
+  function pathsOf(target){
+    return target.baseline?[target]:each(target).filter(t=>t.kind!=="group"||t.items.length||t.baseline);
   }
 
   // An installation line supplies the support and longitudinal direction.
@@ -123,7 +128,7 @@
     const parts=collect(template);
     if(!parts.length)throw Error("请提供要放置的物件");
     if(template.kind==="group")throw Error("组合放置需要指定整体基准");
-    const rows=plan?.target.baseline?[plan.target]:plan?each(plan.target):[];
+    const rows=plan?pathsOf(plan.target):[];
     const hasBaseline=t=>t.baseline||t.kind==="line"&&t.host?.kind==="face";
     if(!(install||plan?.install)||plan&&!rows.some(hasBaseline)){
       const items=each(target);
@@ -132,7 +137,7 @@
         if(p.kind!=="point")throw Error("在 需要位置，请选中心、顶点或均布");
         return place(template,p);
       });
-      return target.kind==="group"?group(placed,{closed:target.closed,frame:target.frame}):placed[0];
+      return target.kind==="group"?G.geo.regroup(target,placed):placed[0];
     }
     const extent=G.bounds(parts);
     const shape=template.props?.get("占位")?.pts;
@@ -147,7 +152,7 @@
       const {host,f,x,y,limits}=basisFor(t,plan);
       const footprints=ctx.occupied.get(host.supportKey)??[];
       ctx.charge(footprints.length*(footprints.length+1)+f.pts.length**2);
-      if(footprints.some(b=>b.order>order))throw Error("安装顺序与引用形成循环");
+      if(footprints.some(b=>ctx.later(b.order,order)))throw Error("安装顺序与引用形成循环");
       const used=footprints.map(({corners})=>{
         const ps=corners.map(p=>uv(f,p)),[l,r]=range(ps,0),[y,top]=range(ps,1);
         return {l,r,y,h:top-y};
@@ -162,7 +167,7 @@
       }
       ctx.occupied.set(host.supportKey,footprints);
     }
-    return target.kind==="group"||plan?group(results):results[0];
+    return target.kind==="group"?G.geo.regroup(target,results):results[0];
   }
   function multiplyFrame(f,o,anchor,vertical){
     const m=vertical===2?basis(f.u,f.n,f.v,o):basis(f.u,f.v,f.n,o);
@@ -170,24 +175,27 @@
   }
   function subtract(v,cuts,ctx){
     const holes=flat(cuts);
-    const out=flat(v).flatMap(f=>{
+    function subtractFrom(f){
+      if(f.kind==="group")return G.geo.regroup(f,f.items.map(subtractFrom));
       if(f.kind!=="face")throw Error("只能从面上扣除区域");
       let regions=[f];
       ctx.charge(holes.length);
       for(const hole of holes){
+        // Coplanar points and lines have no area to remove.
+        if(hole.kind==="line"||hole.kind==="point"){
+          const ps=hole.kind==="line"?[hole.a,hole.b]:[hole.p];
+          if(ps.some(p=>Math.abs(dot(sub(p,f.o),f.n))>EPS))throw Error("不能跨平面扣除");
+          continue;
+        }
         if(hole.kind!=="face")throw Error("请提供平面区域");
         if(hole.support&&hole.support.supportKey!==f.supportKey)continue;
         ctx.charge(hole.pts.length);
         if(hole.pts.some(p=>Math.abs(dot(sub(p,f.o),f.n))>EPS))throw Error("不能跨平面扣除");
-        regions=regions.flatMap(base=>{
-          if(hole.holes.length)return G.regions.combine(base,hole,"difference",ctx.charge);
-          const ring=G.geo.ring(hole.pts.slice(),hole.circle);
-          return {...base,holes:[...base.holes,ring]};
-        });
+        regions=regions.flatMap(base=>G.regions.combine(base,hole,"difference",ctx.charge));
       }
-      return regions;
-    });
-    return v.kind==="group"?group(out,{axes:v.axes}):G.geo.pack(out);
+      return G.geo.pack(regions);
+    }
+    return subtractFrom(v);
   }
   G.layout={mount,subtract,distribute};
 })();
