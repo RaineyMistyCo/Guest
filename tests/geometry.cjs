@@ -49,7 +49,7 @@ near(area(read("截面(整片(木板) 铺 丙,平面(点(0,-.08,0),Y轴))",frame
 const platform="截面(木板 铺 矩形(6,6).内部,平面(点(0,-.08,0),Y轴))";
 near(read("偏移("+platform+".底边,1)").length,6);
 vector(read("偏移("+platform+".底边,1).中点").p,[0,-.08,-2]);
-near(area(read("求交(木板(3,.2,3),乙)",frame)),1);
+near(area(read("求交(木板{宽=3,厚=.2,深=3},乙)",frame)),1);
 assert.equal(read("截面(木柱,平面(点(0,1,0),Y轴))").pts.length,18);
 near(read("截面(甲,平面(点(0,0),Z轴))",frame).length,4);
 near(read("求交(甲,旋转(乙,90,轴=X轴))",frame).length,1);
@@ -79,14 +79,14 @@ assert.equal(read("垂直于(壳,壳.前)",shell).items.length,2);
 assert.equal(read("平行于(甲.边,平面(点(0,0),Y轴))",frame).items.length,4);
 
 // Assembly and body features use the same pose. A world box is explicitly requested.
-const plank="木板(2,.2,1)";
+const plank="木板{宽=2,厚=.2,深=1}";
 vector(read("朝向(木板.顶面+木板.底面,方向(0,-1,0))").n,[0,-1,0]);
-const feet=read("木柱(高=1) 在 内退(木板(4,.2,4).底面,.1).顶点");
+const feet=read("木柱{高=1} 在 内退(木板{宽=4,厚=.2,深=4}.底面,.1).顶点");
 near(G.bounds(G.matter.collect(feet)).max[1],1);
-const lights=read("灯 贴 均布(偏移(木板(4,.2,4).底面.底边,2),数量=3)");
+const lights=read("灯 贴 均布(偏移(木板{宽=4,厚=.2,深=4}.底面.底边,2),数量=3)");
 near(G.bounds(G.matter.collect(lights)).max[1],0);
 near(G.bounds(G.matter.collect(lights)).min[1],-.54);
-const panel=read("木板(.65,1.05,.15) 贴 旋转(矩形(3,3).内部,-90,轴=X轴).底边.中点");
+const panel=read("木板{宽=.65,厚=1.05,深=.15} 贴 旋转(矩形(3,3).内部,-90,轴=X轴).底边.中点");
 near(G.bounds(panel.parts).size[1],1.05);
 near(G.bounds(panel.parts).size[2],.15);
 const two=read("灯 贴 均布(丙.横中线,数量=2)",frame);
@@ -152,7 +152,7 @@ assert.equal(read("连(均布(甲.底边,2)[],均布(甲.顶边,2)[])",frame).it
 // Process descriptors can be reused by stock with a different name and mesh.
 const pathExpr=" 沿 线段(点(0,0),点(2.5,0))";
 assert.equal(read("木条"+pathExpr).parts.length,1);
-assert.equal(read("木条(材料=瓦片)"+pathExpr).parts.length,3);
+assert.equal(read("木条{材料=瓦片}"+pathExpr).parts.length,3);
 const spec=G.materials.get("木条"),original=spec.process;
 spec.process={...original,path:"segment",datum:"base",offset:.2};
 const run=read("木条"+pathExpr);
@@ -173,7 +173,7 @@ const tilted=`底=矩形(4,4).内部
 面组=围面(底,支撑,顶)
 main=玻璃 铺 面组`;
 for(const src of [tilted,tilted.replace("木梁 沿 ",""),tilted.replace("内退(脚,.5)","脚")
-  .replace("木梁 沿 连(脚.顶点,顶.顶点)","装件(木柱(高=2)+木柱(直径=.1,高=2),点(0,0)) 在 脚.顶点")]){
+  .replace("木梁 沿 连(脚.顶点,顶.顶点)","装件(木柱{高=2}+木柱{直径=.1,高=2},点(0,0)) 在 脚.顶点")]){
   const result=G.compile(src);
   assert.equal(result.warnings.length,0);
   assert.equal(result.values.get("面组").items.length,4);

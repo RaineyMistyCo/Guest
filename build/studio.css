@@ -37,6 +37,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 #paper #ink,#paper #lines{overflow:hidden;user-select:none}
 #ink{color:#283e3c}
 #ink b{font-weight:inherit;color:#157763}
+#ink span{color:#225fa4}
 #ink i{font-style:normal;color:#ac5629}
 #ink em{font-style:normal;color:#81978d}
 #ink strong{font-weight:inherit;color:#754fb2}

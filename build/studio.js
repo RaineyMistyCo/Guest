@@ -19,12 +19,19 @@
   }
   function highlight(){
     const text=source.value;
+    const prototypes=new Set(G.materials.keys());
+    if(project.version===G.version){
+      try{
+        for(const d of G.parse(text).defs.values())if(d.proto)prototypes.add(d.name);
+      }catch{/* Keep highlighting while editing an incomplete expression. */}
+    }
     $("lines").textContent=Array.from({length:text.split("\n").length},(_,i)=>i+1).join("\n");
     const escape=s=>s.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
     const syntax=/#[^\n]*|\/\/[^\n]*|\[(?:[+-]\d+)?\]|[\p{L}_][\p{L}\p{N}_]*|\d+(?:\.\d+)?|\.\d+/gu;
     $("ink").innerHTML=escape(text).replace(syntax,t=>{
       const tag=/^[#/]/.test(t)?"em":/^[.\d]/.test(t)?"i":
-        t.startsWith("[")||["main","在","铺","沿","贴","返回"].includes(t)?"strong":G.ops.has(t)||G.library.has(t)?"b":null;
+        t.startsWith("[")||["main","在","铺","沿","贴","返回"].includes(t)?"strong":
+        prototypes.has(t)?"span":G.ops.has(t)||G.library.has(t)?"b":null;
       return tag?"<"+tag+">"+t+"</"+tag+">":t;
     })+"\n";
     scroll();
@@ -49,7 +56,8 @@
     const sketch=result.sketch?.length;
     const parts=sketch?E.guides(result):result.parts;
     view?.set(parts,null,fit);
-    $("stats").textContent=sketch?(typeof result.value==="number"?"数值 "+result.value:"草图 · "+sketch+" 项"):
+    $("stats").textContent=result.value?.kind==="attributes"?"属性集 · "+result.value.props.size+" 项":
+      sketch?(typeof result.value==="number"?"数值 "+result.value:"草图 · "+sketch+" 项"):
       parts.length+" 件"+(result.contacts?.length?" · "+result.contacts.length+" 处连接":"");
   }
   function rebuild(fit=false){
@@ -117,7 +125,7 @@
     $("title").value=p.name;
     source.value=p.source;
     project.source=source.value;
-    $("version").textContent=p.version===G.version?"空间声明 · 0.3":"旧版作品 · v1";
+    $("version").textContent=p.version===G.version?"空间声明 · "+G.version:"旧版作品 · v1";
     entry.value="main";
     source.setSelectionRange(0,0);source.scrollTop=source.scrollLeft=0;
     view?.set([]);
@@ -210,7 +218,7 @@
     const list=saved();
     if(list.length){
       node("h3","保存在这台设备上");
-      for(const p of list)choice(p,$("content"),p.version===G.version?"0.3":"v1");
+      for(const p of list)choice(p,$("content"),p.version===G.version?G.version:"v1");
     }
     for(const [heading,titles] of Object.entries(G.exampleSections)){
       const section=node("section","");

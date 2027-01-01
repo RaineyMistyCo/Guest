@@ -4,9 +4,7 @@
   // Use the same local storage namespace. The version belongs to the project,
   // including copies embedded in the land, never to the enclosing collection.
   const {write,id,upgrade}=legacy;
-  // Migrate only the retired syntax in persisted 0.3 projects. No fallback
-  // operator in the compiler, and no edits to user definitions or comments.
-  function migrate(p){
+  function migratePairs(p){
     if(p?.version!==G.version||!p.source?.includes("逐对"))return p;
     const {source}=p,edits=[];
     try{
@@ -35,6 +33,28 @@
       return edits.length?{...p,source:G.patch(source,edits)}:p;
     }catch{return p;}
   }
+  // Translate old stock calls by token span. Preserve the author's comments,
+  // arithmetic, whitespace and ordinary calls, including calls nested in stock.
+  function migrate(project){
+    if(project?.version!=="0.3")return migratePairs(project);
+    const p=migratePairs({...project,version:G.version});
+    try{
+      const {defs,tokens}=G.parse(p.source);
+      const offsets=new Map(tokens.map((t,i)=>[t.start,i])),edits=[];
+      for(const d of defs.values()){
+        const expressions=[d.body,...d.params.map(p=>p.fallback),...[...d.locals.values()].map(l=>l.body)];
+        for(const expr of expressions)G.walk(expr,n=>{
+          if(n.kind!=="call"||!n.explicit||!G.materials.has(n.name))return;
+          const stock=G.materials.get(n.name),keys=[...stock.keys,"颜色","材料"];
+          edits.push([tokens[offsets.get(n.start)+1],"{"],[tokens[offsets.get(n.end-1)],"}"]);
+          n.args.forEach(({key,start},i)=>{
+            if(key===undefined&&keys[i])edits.push([{start,end:start},keys[i]+"="]);
+          });
+        });
+      }
+      return {...p,source:G.patch(p.source,edits)};
+    }catch{return p;} // Keep unfinished drafts readable.
+  }
   function read(key,fallback){
     const value=legacy.read(key,fallback);
     if(key==="draft")return migrate(value);
@@ -44,7 +64,7 @@
     return value;
   }
   function valid(p){
-    return !!p&&(p.version===undefined||p.version===1||p.version===G.version)&&
+    return !!p&&(p.version===undefined||p.version===1||p.version==="0.3"||p.version===G.version)&&
       legacy.valid({...p,version:1});
   }
   function example(name){
@@ -65,7 +85,8 @@
     catch{return null;}
   }
   G.store={read,write,id,valid,example,link,copy,incoming};
-  G.compileProject=(project,entry="main")=>project.version===G.version
-    ?G.compile(project.source,project.seed,entry)
-    :G.v1.compile(project.source,project.seed);
+  G.compileProject=(project,entry="main")=>{
+    const p=project.version==="0.3"?migrate(project):project;
+    return p.version===G.version?G.compile(p.source,p.seed,entry):G.v1.compile(p.source,p.seed);
+  };
 })();

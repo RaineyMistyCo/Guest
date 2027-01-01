@@ -15,18 +15,27 @@
         return {...expr,value:expr.inner.value*(expr.op==="-"?-1:1)};
     }
     for(const d of program.defs.values()){
-      if(d.fn)continue;
+      if(d.fn&&!d.proto)continue;
+      const localNames=new Set([...d.locals.keys(),...d.params.map(p=>p.name)]);
       function offer(expr,key){
+        if(!expr||localNames.has(expr.name))return;
         const target=direct(expr);
         if(target)result.push({name:d.name,expr,key,target});
       }
-      offer(d.body,d.name);
-      G.walk(d.body,n=>{
+      if(!d.fn)offer(d.body,d.name);
+      for(const p of d.params)offer(p.fallback,p.name);
+      function inspect(n){
+        if(n.kind==="attributes"){
+          for(const {key,expr} of n.args)if(key)offer(expr,key);
+          return;
+        }
         if(n.kind!=="call")return;
         const fn=program.defs.get(n.name)??G.library.get(n.name);
         const keys=fn?.params.map(p=>p.name)??G.ops.get(n.name)?.keys;
         n.args.forEach(({key,expr},i)=>offer(expr,key??keys?.[i]));
-      });
+      }
+      G.walk(d.body,inspect);
+      for(const local of d.locals.values())G.walk(local.body,inspect);
     }
     const counts=new Set(result.filter(h=>["数量","每面","边数"].includes(h.key)).map(h=>h.target.start));
     for(const h of result)h.step=counts.has(h.target.start)?1:.25;

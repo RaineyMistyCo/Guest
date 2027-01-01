@@ -5,7 +5,8 @@
   const G=GuestLang,{ops,constants,field,binary}=G.relations;
   const {group,flat}=G.geo;
   const library=new Map(),plans=new WeakMap();
-  const reserved=k=>ops.has(k)||constants.has(k);
+  const reserved=k=>G.materials.has(k)||ops.has(k)||constants.has(k);
+  const properties=(stock,def)=>stock?[...stock.keys,"颜色","材料"]:def?.proto?def.params.map(p=>p.name):null;
 
   // Brackets bind to the nearest call or spatial operator. Fields and
   // arithmetic in its arguments run at the selected position. A nested call
@@ -13,18 +14,20 @@
   function plan(root){
     if(!root)return;
     const selectors=[],varying=new Set();
-    function visit(n){
+    function visit(n,layer=false){
       if(!n)return;
-      const boundary=n.kind==="call"&&n.explicit||n.kind==="record"||
+      const boundary=n.kind==="call"&&n.explicit||n.kind==="record"||n.kind==="attributes"||
         n.kind==="binary"&&["在","沿","铺","贴"].includes(n.op);
-      if(n!==root&&boundary){plan(n);return;}
+      if(n!==root&&boundary&&!layer){plan(n);return;}
       const start=selectors.length;
       if(n.kind==="each"){
         plan(n.base);
         selectors.push(n);
       }else{
         for(const {expr} of n.args??[])visit(expr);
-        for(const child of [n.inner,n.base,n.left,n.right])visit(child);
+        // Consecutive configuration layers describe one item per row.
+        visit(n.base,n.kind==="attributes"&&n.base?.kind==="attributes");
+        for(const child of [n.inner,n.left,n.right])visit(child);
       }
       if(selectors.length>start)varying.add(n);
     }
@@ -51,6 +54,10 @@
       try{
         plan(node);
         G.walk(node,n=>{
+          if(n.kind==="attributes"&&n.base?.kind==="call"&&!n.base.explicit&&!scope.has(n.base.name)){
+            const name=n.base.name,keys=properties(G.materials.get(name),defs.get(name));
+            if(keys)for(const a of n.args)if(a.key&&!keys.includes(a.key))fail(a.start,name+" 没有属性 "+a.key);
+          }
           if(n.kind!=="call")return;
           const name=n.name;
           const bound=scope.get(name);
@@ -64,11 +71,15 @@
             if(def){
               if(!def.library)dependencies.add(def);
               else n.libraryDef=def;
-              if(def.fn!==n.explicit)throw Error(def.fn?"函数 "+name+" 需要括号":"不能调用数值或作品 "+name);
+              if(def.proto&&n.explicit)throw Error("物品 "+name+" 请用花括号配置，例如 "+name+"{…}");
+              if(!def.proto&&def.fn!==n.explicit)throw Error(def.fn?"函数 "+name+" 需要括号":"不能调用数值或作品 "+name);
               const params=def.params;
               n.slots=argumentsFor(n,params.map(p=>p.name),params.filter(p=>!p.fallback).length);
+            }else if(G.materials.has(name)){
+              if(n.explicit)throw Error("物品 "+name+" 请用花括号配置，例如 "+name+"{…}");
             }else if(ops.has(name)){
               const op=ops.get(name);
+              if(!n.explicit)throw Error("运算 "+name+" 需要小括号");
               if(op.variadic){
                 if(n.args.some(a=>a.key))throw Error(name+" 请依次提供几何对象");
                 n.slots=n.args.map(a=>a.expr);
@@ -146,7 +157,7 @@
       return sizes.get(v);
     }
     const ctx={
-      occupied,later:(a,b)=>lexical(a,b)>0,
+      occupied,fail,later:(a,b)=>lexical(a,b)>0,
       warn:message=>warnings.push({at:current,message}),
       charge(n=1){
         if(!Number.isFinite(n)||(work+=n)>3000000)throw Error("超出几何计算预算（3,000,000）");
@@ -192,7 +203,10 @@
       const users=new Set(),local=[];
       local.enabled=()=>users.has(schedules)||[...users].some(active);
       let slot;
-      return (caller=queue)=>{
+      return (caller=queue,derive=false)=>{
+        // A derived item needs the recipe, not an instance of its parent.
+        // In particular, an unbuilt parent must never occupy a position.
+        if(derive)return build(caller,true);
         users.add(caller);
         if(!slot){
           slot=build(local);
@@ -202,7 +216,7 @@
       };
     }
     function lazyBinding(def,env,path,jobs=schedules){
-      return binding(local=>lower(def.body,env,path,null,local),jobs);
+      return binding((local,derive)=>lower(def.body,env,path,null,local,derive),jobs);
     }
     function schedule(jobs,slot){
       slot.enabled=jobs.enabled;
@@ -211,6 +225,25 @@
     function runScheduled(slots){
       slots.sort(lexical);
       for(const slot of slots)if(active(slot))slot.read();
+    }
+    // Keep explicit expressions suspended across all layers of a recipe.
+    // An overridden installation must not reserve a place or create parts.
+    function configure(n,entries,path,jobs){
+      const inputs=entries.map(({key,start,build})=>{
+        if(!key)return {start,set:build(jobs)};
+        const pending=[];
+        pending.enabled=()=>active(jobs)&&winners.read().props.get(key)===value;
+        const value=build(pending);
+        jobs.push(...pending);
+        return {key,start,value};
+      });
+      const winners=thunk(n,()=>G.relations.attributes(inputs.map(entry=>
+        entry.set?{start:entry.start,value:entry.set.read()}:entry),ctx),path);
+      return thunk(n,()=>{
+        const result=winners.read(),props=new Map();
+        for(const [key,v] of result.props)props.set(key,v.read?v.read():v);
+        return {...result,props};
+      },path);
     }
     function mapped(n,env,path,{selectors,varying},jobs){
       const sources=selectors.map(s=>lower(s.base,env,path,null,jobs));
@@ -271,14 +304,16 @@
       schedule(jobs,task);
       return task;
     }
-    function lower(n,env,path,row,jobs=schedules){
+    function lower(n,env,path,row,jobs=schedules,derive=false){
       if(row&&!row.varying.has(n)){
-        if(!row.shared.has(n))row.shared.set(n,lower(n,env,row.path,null,jobs));
+        if(!row.shared.has(n))row.shared.set(n,lower(n,env,row.path,null,jobs,derive));
         return row.shared.get(n);
       }
       if(++nodes>40000)fail(n.start,"表达式展开超过 40,000 个节点");
       if(++depth>240)fail(n.start,"表达式展开超过 240 层");
       try{
+        if(derive&&(!["call","group","attributes"].includes(n.kind)||n.explicit||!row&&plans.has(n)))
+          fail(n.start,"只能从物品原型或已配置的物品派生");
         if(!row&&plans.has(n))return mapped(n,env,path,plans.get(n),jobs);
         if(n.kind==="each")return thunk(n,()=>row.values.get(n),path);
         const go=a=>lower(a,env,path,row,jobs);
@@ -286,7 +321,7 @@
           const fields=n.args.map(({key,expr})=>[key,go(expr)]);
           return thunk(n,()=>G.matter.component(new Map(fields.map(([key,s])=>[key,s.read()]))),path);
         }
-        if(n.kind==="group")return go(n.inner);
+        if(n.kind==="group")return lower(n.inner,env,path,row,jobs,derive);
         if(n.kind==="number")return thunk(n,()=>n.value,path);
         if(n.kind==="sign"){
           const x=go(n.inner);
@@ -301,22 +336,71 @@
           if(n.op==="贴"||n.op==="在")schedule(jobs,slot);
           return slot;
         }
-        if(env.has(n.name))return env.get(n.name)(jobs);
+        if(env.has(n.name))return env.get(n.name)(jobs,derive);
+        let d=n.libraryDef??defs.get(n.name);
+        if(d&&!d.fn)return scope.get(n.name)(jobs,derive);
+        let stock=G.materials.get(n.name),entries=[],settings;
+        if(n.kind==="attributes"){
+          const parent=n.base&&lower(n.base,env,path,row,jobs,true);
+          entries=(parent?.entries??[]).concat(n.args.map(({key,start,expr})=>
+            ({key,start,build:queue=>lower(expr,env,path,row,queue)})));
+          if(!parent){
+            if(derive)fail(n.start,"请用 + 合并属性集");
+            return configure(n,entries,path,jobs);
+          }
+          ({stock,d}=parent);
+        }
+        if(derive){
+          if(!stock&&!d?.proto)fail(n.start,"只能从物品原型或已配置的物品派生");
+          return {stock,d,entries};
+        }
+        if(stock||d?.proto){
+          const allowed=properties(stock,d);
+          const overrides=entries.length?configure(n,entries,path,jobs):null;
+          settings=thunk(n,()=>{
+            const values=overrides?.read();
+            if(!values)return new Map();
+            for(const key of values.props.keys())if(!allowed.includes(key))
+              fail(values.origins.get(key), (stock??d).name+" 没有属性 "+key);
+            return values.props;
+          },path);
+          if(stock)return thunk(n,()=>G.relations.stockItem(stock,settings.read()),path);
+        }
         if(constants.has(n.name))return thunk(n,()=>constants.get(n.name),path);
-        const d=n.libraryDef??defs.get(n.name);
-        if(d&&!d.fn)return scope.get(n.name)(jobs);
         if(d){
           const local=new Map(),trail=[...path,n.start];
+          const fields=new Map();
           d.params.forEach((p,i)=>{
-            const expr=n.slots[i];
+            const expr=n.slots?.[i];
             const defaults=expr?null:new Map(local);
-            local.set(p.name,binding(queue=>expr?lower(expr,env,path,row,queue):
-              lower(p.fallback,defaults,trail,null,queue),jobs));
+            if(d.proto){
+              // Inherit explicit overrides only. Defaults may reference an
+              // earlier property whose value changed on this particular item.
+              const pending=[];
+              pending.enabled=()=>active(jobs)&&!settings.read().has(p.name);
+              const fallback=lower(p.fallback,defaults,trail,null,pending);
+              jobs.push(...pending);
+              const field=thunk(p.fallback,()=>{
+                const values=settings.read();
+                return values.has(p.name)?values.get(p.name):fallback.read();
+              },trail);
+              fields.set(p.name,field);
+              local.set(p.name,(_,derive)=>{
+                if(derive)fail(p.start,"配置属性不是物品原型");
+                return field;
+              });
+            }else local.set(p.name,binding((queue,derive)=>expr?lower(expr,env,path,row,queue,derive):
+              lower(p.fallback,defaults,trail,null,queue,derive),jobs));
           });
           for(const [name,binding] of d.locals)local.set(name,lazyBinding(binding,local,trail,jobs));
           const body=lower(d.body,local,trail,null,jobs);
           return thunk(n,()=>{
-            const value=body.read();
+            let value=body.read();
+            if(d.proto){
+              settings.read();
+              if(value.kind==="group")value=G.matter.component(new Map([["实体",value]]));
+              if(value.kind!=="item")fail(n.start,"物品原型 "+d.name+" 需要返回实体");
+            }
             // Each work invocation has its own physical instance, even when
             // the function simply returned a shared template or argument.
             // Geometry and numeric results keep their original provenance.
@@ -324,6 +408,8 @@
             const count=G.matter.collect(value).length;
             ctx.make(count);
             const copy=G.matter.move(value,G.shift());
+            if(d.proto)copy.fields={...copy.fields,...Object.fromEntries(
+              [...fields].map(([key,slot])=>[key,slot.read()]))};
             for(const p of G.matter.collect(copy))p.source=trail[0];
             return copy;
           },trail);
@@ -334,7 +420,8 @@
     }
     for(const [name,d] of defs)if(!d.fn){
       const get=lazyBinding(d,new Map(),[]);
-      scope.set(name,caller=>{
+      scope.set(name,(caller,derive)=>{
+        if(derive)return get(caller,true);
         const slot=get(caller);expanded.set(name,slot);return slot;
       });
     }

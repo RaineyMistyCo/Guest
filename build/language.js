@@ -1,4 +1,4 @@
-/* Guest 0.3. Standalone grammar, UTF-16 source spans, no host evaluation. */
+/* Guest 0.4. Standalone grammar, UTF-16 source spans, no host evaluation. */
 (() => {
   "use strict";
   class Diagnostic extends Error {
@@ -19,17 +19,19 @@
     const fail = (at,text) => { throw new Diagnostic(source,at,text); };
     if(typeof source!=="string" || source.length>32000) fail(0,"源码上限为 32,000 字");
     const tokens=[];
-    let depth=0;
+    const delimiters=[];
     const pattern=/[ \t\r]+|\/\/[^\n]*|#[^\n]*|\d+(?:\.\d+)?|\.\d+|[\p{L}_][\p{L}\p{N}_]*|./gsu;
     for(const m of source.matchAll(pattern)){
       const raw=m[0], start=m.index;
       if(/^[ \t\r#]|^\/\//.test(raw))continue;
       let value=Object.hasOwn(punctuation,raw)?punctuation[raw]:raw;
-      if(value==="(")depth++;
-      if(value===")" && --depth<0)fail(start,"多了右括号");
+      if(value==="("||value==="{")delimiters.push(value);
+      if(value===")"||value==="}"){
+        if(delimiters.pop()!==(value===")"?"(":"{"))fail(start,"括号不匹配 "+value);
+      }
       if(value==="\n"){
         const last=tokens.at(-1)?.value;
-        if(depth||last==="="||prec.has(last))continue;
+        if(delimiters.at(-1)==="("||last==="="||prec.has(last))continue;
         value=";";
       }
       tokens.push({value,start,end:start+raw.length});
@@ -59,11 +61,33 @@
       need(")");
       return items;
     }
+    // The same entries form either a reusable set or a layer of overrides.
+    // A bare expression imports another set, never a positional argument.
+    function attributes(level,base){
+      const atBrace=need("{").start,args=[],seen=new Set();
+      skip();
+      while(!at("}")){
+        const start=peek().start;
+        let key;
+        if(isID(peek().value)&&peek(1).value==="="){
+          key=identifier().value;need("=");
+          if(seen.has(key))fail(start,"重复的属性 "+key);
+          seen.add(key);
+        }
+        args.push({key,start,expr:expression(level+1)});
+        if(!at("}")&&!at(","))need(";");
+        skip();
+        if(at(",")){take();skip();}
+      }
+      return {kind:"attributes",base,at:atBrace,start:base?.start??atBrace,args,end:need("}").end};
+    }
     function expression(level=0,min=0){
       if(level>72)fail(peek().start,"表达式嵌套过深");
       let node;
       const {value,start}=peek();
-      if(at("(")){
+      if(at("{")){
+        node=attributes(level);
+      }else if(at("(")){
         take();
         const inner=expression(level+1);
         node={kind:"group",inner,start,end:need(")").end};
@@ -87,9 +111,11 @@
         node={kind:"call",start,name:id.value,explicit,args,end:tokens[pos-1].end};
       }
       let chain=0;
-      while(at(".")||at("[")||prec.get(peek().value)>min){
+      while(at(".")||at("[")||at("{")||prec.get(peek().value)>min){
         if(++chain>96)fail(start,"表达式过长，请为中间结果命名");
-        if(at("[")){
+        if(at("{")){
+          node=attributes(level,node);
+        }else if(at("[")){
           const bracket=take();
           let offset=0;
           if(!at("]")){
@@ -131,11 +157,14 @@
       return {kind:"record",start,args,end:need("}").end};
     }
     function binding(local=false){
-      const {value:name,start}=identifier(), fn=at("(");
+      const {value:name,start}=identifier(), proto=at("{"),fn=proto||at("(");
       if(local&&fn)fail(start,"局部定义只能绑定结果");
       const locals=new Map(), names=new Set();
       let optional=false;
-      const params=fn?list(()=>{
+      const params=proto?attributes(0).args.map(({key,expr,start})=>{
+        if(!key)fail(start,"物品原型需要 属性名=默认值");
+        return {name:key,start,fallback:expr};
+      }):fn?list(()=>{
         const t=identifier();
         if(names.has(t.value))fail(t.start,"参数重名 "+t.value);
         names.add(t.value);
@@ -144,10 +173,10 @@
         else if(optional)fail(t.start,"有默认值的参数放在最后");
         return {name:t.value,start:t.start,fallback};
       }):[];
+      if(proto)for(const p of params)names.add(p.name);
       need("=");
       let body;
-      if(at("{")){
-        if(!fn)fail(start,"只有函数可以使用定义块");
+      if(fn&&at("{")){
         take();skip();
         while(!at("返回")){
           if(at("}")||at(""))fail(peek().start,"函数需要 返回(结果)");
@@ -161,7 +190,7 @@
         else {need("(");body=expression();need(")");}
         skip();need("}");
       }else body=expression();
-      return {name,start,fn,params,locals,body,end:tokens[pos-1].end};
+      return {name,start,fn,proto,params,locals,body,end:tokens[pos-1].end};
     }
     const defs=new Map();
     skip();
@@ -190,5 +219,5 @@
     }
     return source;
   }
-  window.GuestLang={version:"0.3",v1:window.GuestLang,Diagnostic,parse,walk,patch};
+  window.GuestLang={version:"0.4",v1:window.GuestLang,Diagnostic,parse,walk,patch};
 })();

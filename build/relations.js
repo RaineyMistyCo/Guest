@@ -213,8 +213,25 @@
     const m=G.geo.basis(reflect(X),reflect(G.geo.Y),reflect(Z),O);
     return about(v,m,c??(k?.o?point(k.o):undefined));
   });
-  for(const [name,s] of G.materials){
-    op(name,[...s.keys,"颜色","材料"].map(k=>k+"?").join(" "),(_, ...args)=>create(s,args,args[s.keys.length],args[s.keys.length+1]));
+  // Immutable, ordered overlays. Remember the source of a winning field so
+  // diagnostics can point into the named set where it was written.
+  function attributes(entries,ctx){
+    const props=new Map(),origins=new Map();
+    for(const {key,value,start} of entries){
+      if(key!==undefined){
+        props.set(key,value);origins.set(key,start);
+      }else{
+        if(value.kind!=="attributes")ctx.fail(start,"花括号内需要属性集或 属性名=值");
+        ctx.charge(value.props.size);
+        for(const [k,v] of value.props){
+          props.set(k,v);origins.set(k,value.origins.get(k));
+        }
+      }
+    }
+    return {kind:"attributes",props,origins};
+  }
+  function stockItem(spec,props){
+    return create(spec,spec.keys.map(k=>props.get(k)),props.get("颜色"),props.get("材料"));
   }
   const constants=new Map(G.swatches.map((name,index)=>[name,{kind:"color",index}]));
   for(const name of ["底面","顶面"])constants.set(name,{kind:"anchor",name});
@@ -224,6 +241,10 @@
   constants.set("真",true);constants.set("假",false);
 
   function binary(ctx,op,a,b,order){
+    if(a.kind==="attributes"||b.kind==="attributes"){
+      if(op!=="+"||a.kind!==b.kind)throw Error("属性集只能与另一个属性集相加");
+      return attributes([{value:a},{value:b}],ctx);
+    }
     if(op==="在"||op==="贴")return G.layout.mount(a,b,ctx,op==="贴",order);
     if(op==="沿"||op==="铺")return select(b,t=>op==="沿"?along(a,t,ctx):cover(a,t,ctx));
     if(typeof a==="number"&&typeof b==="number"){
@@ -243,5 +264,5 @@
     }
     throw Error("运算需要两个数");
   }
-  G.relations={ops,constants,field,binary};
+  G.relations={ops,constants,field,binary,attributes,stockItem};
 })();

@@ -106,7 +106,7 @@
       const pose=G.multiply(G.shift(x,0,z),G.rotation(angle));
       // Keep the local ground and deliberate offsets (including suspended
       // pieces). Only the original v1 format used bottom-centred placement.
-      const pivot=project.version==="0.3"?G.shift():G.shift(-cx,-model.box.min[1],-cz);
+      const pivot=(project.version??1)===1?G.shift(-cx,-model.box.min[1],-cz):G.shift();
       const origin=G.multiply(G.scale(scale,scale,scale),pivot);
       roots.push({start:i});
       for(const p of G.transform(model.parts,G.multiply(pose,origin))){

@@ -5,7 +5,8 @@
   const colors = {
     蜜木:"#d99857",胡桃:"#875039",奶油:"#fff1cc",赤陶:"#df6849",鼠尾草:"#7ba978",
     海蓝:"#488eae",蜂蜜:"#ffbb44",玫瑰:"#f88e97",松绿:"#287967",石灰:"#a7afb0",
-    雪白:"#fff9eb",丁香:"#ac91cc",咖啡:"#593e37",青草:"#aaca61",番茄:"#e64e3b"
+    雪白:"#fff9eb",丁香:"#ac91cc",咖啡:"#593e37",青草:"#aaca61",番茄:"#e64e3b",
+    桃色:"#f4ab94"
   };
   const swatches=Object.keys(colors);
 
@@ -60,6 +61,8 @@
     const substance=material?.stock?.name??spec.name;
     const hue=tint?.index??material?.parts[0].hue??spec.hue;
     const fields=Object.fromEntries(spec.keys.map((k,i)=>[k,sizes[i]]));
+    fields.颜色={kind:"color",index:hue};
+    if(material)fields.材料=material;
     const process=material?.process??spec.process;
     return item([{name:spec.shape,shape:spec.profile,substance,hue,dims,m:shift(),weight:1}],{stock:spec,process,fields});
   }

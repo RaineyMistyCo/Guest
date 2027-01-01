@@ -40,8 +40,8 @@ eq(list("配对(闭[],闭[+1])",e=>e.length),[4,2,4,2]);
 eq(list("连(开[],开[+1])",e=>e.length),[1,2,3]);
 eq(list("连(开[],闭[])",e=>e.a[0]),[0,1,3,6]);
 eq(list("点(开[].x*2,闭[].z)",p=>p.p[0]),[0,2,6,12]);
-eq(list("木柱(高=开[].x+1)",v=>v.fields.高),[1,2,4,7]);
-eq(list("木板(颜色=(松绿+蜜木)[])",v=>v.parts[0].hue),[8,0]);
+eq(list("木柱{高=开[].x+1}",v=>v.fields.高),[1,2,4,7]);
+eq(list("木板{颜色=(松绿+蜜木)[]}",v=>v.parts[0].hue),[8,0]);
 eq(list("花 在 开[]",x=>x.at[0]),[0,1,3,6]);
 eq(xs("连(开[],开[+1]).中点"),[.5,2,4.5]);
 eq(list("闭[].x + 闭[+1].x"),[0,4,0,-4]);
@@ -54,7 +54,7 @@ reject(data+"结果=连(开[],正多边形(5,2).顶点[])",/等长/);
 reject(data+"结果=点(0,0)[]",/方括号/);
 for(const bad of ["[1]","[+1.5]","[+a]","[+]","[+9007199254740992]","[-1"])
   reject(data+"结果=开"+bad,/位置|整数|需要/);
-reject(data+"结果=木板(开[].x/0)",/除数/);
+reject(data+"结果=木板{宽=开[].x/0}",/除数/);
 reject(data+"结果=开[].未知属性",/没有公开/);
 reject(data+"结果=结果[]",/循环/);
 reject("结果=花 在 均布(线段(点(1,1),点(4,1)), 6001)[]",/预算/);
@@ -117,8 +117,8 @@ assert.equal(expected.parts.length,216);
 assert.equal(expected.contacts.length,813);
 const area=f=>Math.abs(G.geo.area(f.pts.map(p=>G.geo.uv(f,p))));
 near(expected.values.get("外墙区域").items.reduce((s,f)=>s+area(f),0),40.3125);
-for(const change of ["旋转(木板(4.5,.15,3.5),30)","镜像(木板(4.5,.15,3.5))"]){
-  const r=G.compile(home.replace("木板(宽=4.5, 深=3.5, 厚=0.15)",change));
+for(const change of ["旋转(木板{宽=4.5,厚=.15,深=3.5},30)","镜像(木板{宽=4.5,厚=.15,深=3.5})"]){
+  const r=G.compile(home.replace("木板{宽=4.5, 深=3.5, 厚=0.15}",change));
   assert.equal(r.contacts.length,813);
   near(G.geo.dot(r.values.get("正门").host.n,r.values.get("小屋地板").top?.v??r.values.get("柱脚区域").v),1);
 }
@@ -153,7 +153,7 @@ assert.equal(twist.parts.length,0);
 eq(twist.values.get("面组").items.map(g=>g.items.length),[0,0,0,0]);
 const open=`底=矩形(8,8).内部
 路线=折线(点(-3,0),点(-1,0),点(1,1),点(3,1))
-支=木柱(高=2) 在 路线.顶点
+支=木柱{高=2} 在 路线.顶点
 `;
 assert.equal(get("围面(底,支,上移(底,2))",open).items.length,3);
 const gap=`底=矩形(4,4).内部

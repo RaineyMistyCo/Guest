@@ -40,14 +40,28 @@ const {chromium}=require("playwright");
     assert.match(await page.textContent("#stats"),/3 件/);
     await page.selectOption("#entry","main");
     await click("#library");
-    assert.deepEqual(await page.locator("#content section h3").allTextContents(),["建造作品","改动对照","几何试验"]);
+    assert.deepEqual(await page.locator("#content section h3").allTextContents(),["建造作品","原型与属性","改动对照","几何试验"]);
     assert.equal(await page.locator(".examples button").count(),Object.keys(examples).length-1);
     await shot("gallery");
-    for(const name of ["风车","风车·六叶","吊桥","小船","椅子","螺旋楼梯","杏子小屋·展开围面","屋顶缺口"]){
+    for(const name of ["风车","风车·六叶","吊桥","小船","椅子","螺旋楼梯","杏子小屋·展开围面","木板派生","木窗派生","屋顶缺口"]){
       await page.getByRole("button",{name,exact:true}).click();
       assert.equal(await source.inputValue(),examples[name]);
       assert(!await page.isDisabled("#place"));
       if(name==="风车"||name==="吊桥")await shot(name);
+      if(name==="木板派生"){
+        await shot(name);
+        await page.selectOption("#entry","薄桃木");
+        assert.match(await page.textContent("#stats"),/属性集 · 2 项/);
+        await page.selectOption("#entry","main");
+      }
+      if(name==="木窗派生"){
+        await shot(name);
+        assert.match(await page.textContent("#stats"),/50 件/);
+        assert.match(await page.locator("#ink span").first().textContent(),/木窗/);
+        await page.selectOption("#entry","木窗");
+        await status("单独预览");
+        await page.selectOption("#entry","main");
+      }
       if(name==="屋顶缺口"){
         await status("第 3 项");
         await source.fill(examples[name].replace("缺口前后偏移 = 2","缺口前后偏移 = 4"));
@@ -73,14 +87,16 @@ const {chromium}=require("playwright");
     assert(await page.isDisabled("#place"));
     assert(await page.isDisabled("#save"));
     await source.fill("main = 木板(宽=2)");
+    await status("花括号");
+    await source.fill("main = 木板{宽=2}");
     await status("已生成");
     await source.focus();await source.press("End");await source.press("ArrowLeft");
     const pos=await page.locator("#position[data-handle]").boundingBox();
     await page.mouse.move(pos.x+6,pos.y+7);
     await page.mouse.down();await page.mouse.move(pos.x+30,pos.y+7);await page.mouse.up();
-    assert.equal(await source.inputValue(),"main = 木板(宽=2.5)");
+    assert.equal(await source.inputValue(),"main = 木板{宽=2.5}");
     await source.press("Control+z");
-    assert.equal(await source.inputValue(),"main = 木板(宽=2)");
+    assert.equal(await source.inputValue(),"main = 木板{宽=2}");
     await status("已生成");
     await click("#library");
     await page.getByRole("button",{name:/玻璃廊架/}).click();
@@ -94,7 +110,7 @@ const {chromium}=require("playwright");
     assert.equal(await page.textContent("#name"),"玻璃廊架");
     await click("#turn");await click("#confirm");
     await page.reload();
-    assert.equal(await page.evaluate(()=>GuestLang.store.read("land",[])[0].project.version),"0.3");
+    assert.equal(await page.evaluate(()=>GuestLang.store.read("land",[])[0].project.version),"0.4");
     await click("summary");await click("#works");
     await page.getByRole("button",{name:"编辑"}).click();
     await status("已生成");
@@ -104,7 +120,7 @@ const {chromium}=require("playwright");
     assert.match(await page.textContent("#version"),/v1/);
     await click("#place");await click("#confirm");
     await page.reload();
-    assert.deepEqual(await page.evaluate(()=>GuestLang.store.read("land",[]).map(s=>s.project.version)),["0.3",1]);
+    assert.deepEqual(await page.evaluate(()=>GuestLang.store.read("land",[]).map(s=>s.project.version)),["0.4",1]);
     await page.setViewportSize({width:390,height:844});
     await page.goto(build);await status("已生成");
     await click("#library");
@@ -119,6 +135,6 @@ const {chromium}=require("playwright");
     await shot("guest03-mobile");
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     assert.deepEqual(errors,[]);
-    console.log("Guest 0.3 browser preview, draft, undo, land, v1 and mobile checks passed");
+    console.log("Guest 0.4 browser preview, draft, undo, land, v1 and mobile checks passed");
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
