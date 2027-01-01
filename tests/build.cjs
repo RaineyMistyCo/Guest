@@ -18,12 +18,40 @@ const docs=[...file("GENERATIVE-DESIGN.md").matchAll(/\x60{3}guest\n([\s\S]*?)\x
 const house=examples.杏子小屋;
 assert.equal(house,docs[1]+"\n\n"+docs[3]);
 assert.equal(examples.六角亭,docs[5]);
-assert.ok(examples.开放围栏.endsWith(docs[6]));
-assert.ok(examples.圆形花坛.endsWith(docs[7]));
+assert.equal(examples.开放围栏,docs[6]);
+assert.equal(examples.圆形花坛,docs[7]);
+const displayed=Object.values(G.exampleSections).flat();
+assert.deepEqual([...displayed,"空白作品"].sort(),Object.keys(examples).sort());
+const studySizes={
+  风车:[63,171],"风车·六叶":[81,226],吊桥:[60,145],"吊桥·十米":[65,156],
+  椅子:[15,26],"椅子·七杆":[17,30],小船:[21,57],"小船·直舷":[21,49],
+  螺旋楼梯:[38,59],"螺旋楼梯·只改角度":[38,59],"螺旋楼梯·十五级":[47,74],
+  平顶柱廊:[14,24],倾斜骨架:[24,90],斜梁截面:[52,144],五角星连线:[10,20],
+  "杏子小屋·展开围面":[216,813],围面试验:[14,24]
+};
+for(const name in studySizes)assert.ok(displayed.includes(name),name);
 for(const [name,src] of Object.entries(examples)){
   const model=compile(src);
   assert.ok(!src||model.parts.length>0,name);
-  assert.equal(model.warnings.length,0,name);
+  if(studySizes[name])eq([model.parts.length,model.contacts.length],studySizes[name]);
+  assert.equal(model.warnings.length,name==="屋顶缺口"?1:0,name);
+  if(name==="屋顶缺口"){
+    assert.match(model.warnings[0].message,/第 3 项/);
+    assert.equal(model.values.get("沿剩余外墙排列的灯").items.length,6);
+    const closed=compile(src.replace("缺口沿前后方向的偏移量 = 2","缺口沿前后方向的偏移量 = 4"));
+    assert.equal(closed.warnings.length,0);
+    assert.equal(closed.values.get("沿剩余外墙排列的灯").items.length,8);
+  }
+  if(name==="先装门再装窗"||name==="先装窗再装门"){
+    const door=model.values.get("贴在墙上的木门"),window=model.values.get("贴在墙上的木窗").items[0];
+    eq([door.center,window.center],name==="先装门再装窗"?[2,.75]:[1,2]);
+  }
+  assert(!src.includes("逐对"),name);
+  for(const d of model.defs.values()){
+    // The gallery is a teaching resource. Keep author names distinct from operators.
+    for(const k of [d.name,...d.params.map(p=>p.name),...d.locals.keys()])
+      assert.doesNotMatch(k,/^(?:[A-Z甲乙丙丁]|处理|一跨|上界|下界|上缘|下缘)$/,name+" / "+k);
+  }
   assert.equal(JSON.stringify(model.parts),JSON.stringify(compile(src).parts));
   for(const d of model.defs.values())if(!d.fn||d.params.every(p=>p.fallback))compile(src,d.name);
 }
@@ -32,30 +60,30 @@ for(const s of ["language","geometry","cut","matter","layout","relations","compi
   vm.runInContext(file("build/"+s+".js"),standalone);
 const model=compile(house),get=name=>model.values.get(name);
 assert.equal(JSON.stringify(standalone.GuestLang.compile(house).parts),JSON.stringify(model.parts));
-assert.equal(get("柱列").items.length,4);
-assert.equal(get("两坡").items.length,2);
-assert.equal(get("墙面").items.length,4);
-assert.equal(get("窗列").items.length,8);
-assert.ok(get("入口").at[2]>0);
-near(get("入口").at[0],0);
-const front=get("入口").host;
+assert.equal(get("支撑屋顶的四根立柱").items.length,4);
+assert.equal(get("从两侧屋檐通向屋脊的坡面").items.length,2);
+assert.equal(get("地板与屋顶之间的四面外墙").items.length,4);
+assert.equal(get("沿四面外墙排列的木窗").items.length,8);
+assert.ok(get("安装在前墙中央的木门").at[2]>0);
+near(get("安装在前墙中央的木门").at[0],0);
+const front=get("安装在前墙中央的木门").host;
 eq(front.n,[0,0,1]);
-const netFront=get("墙板").items.find(x=>x.top.n[2]>.99).top;
+const netFront=get("留出门窗位置的外墙木板").items.find(x=>x.top.n[2]>.99).top;
 assert.equal(netFront.holes.length,2); // The door is a notch, not a third inner ring.
 assert.equal(netFront.pts.length,11);
-const frontWindows=get("窗列").items.filter(x=>x.host===front);
+const frontWindows=get("沿四面外墙排列的木窗").items.filter(x=>x.host===front);
 assert.equal(frontWindows.length,2);
 assert(frontWindows[0].center<1&&frontWindows[1].center>3);
-assert.equal(compile(house,"入口").value.center,get("入口").center);
-assert.equal(compile(house,"木窗").value.kind,"item");
-near(compile(house.replace("地板 = 木板(宽=4.5, 深=3.5, 厚=0.15)","地板 = 旋转(木板(4.5, 0.15, 3.5), 90)")).values.get("入口").at[0],1.625);
-const glass=compile(house.replace(/^柱材 = .+$/m,docs[4]));
+assert.equal(compile(house,"安装在前墙中央的木门").value.center,get("安装在前墙中央的木门").center);
+assert.equal(compile(house,"制作十字窗棂的木窗").value.kind,"item");
+near(compile(house.replace("小屋的整块地板 = 木板(宽=4.5, 深=3.5, 厚=0.15)","小屋的整块地板 = 旋转(木板(4.5, 0.15, 3.5), 90)")).values.get("安装在前墙中央的木门").at[0],1.625);
+const glass=compile(house.replace(/^四角立柱使用的柱材 = 木柱\([^)]*\)/m,docs[4]));
 assert.equal(glass.parts.filter(p=>p.substance==="玻璃"&&p.name==="柱").length,4);
 assert.equal(glass.parts.length,model.parts.length);
 for(const n of [6,7,8]){
   const pavilion=compile(examples.六角亭.replace("边数=6","边数="+n));
-  assert.equal(pavilion.values.get("坡板").items.length,n);
-  assert.equal(pavilion.values.get("立柱").items.length,n);
+  assert.equal(pavilion.values.get("覆盖亭顶各个坡面的木板").items.length,n);
+  assert.equal(pavilion.values.get("支撑亭顶的外围立柱").items.length,n);
 }
 const framework="底=矩形(4,4).内部\n柱列=木柱 在 底.顶点\n";
 const lowerGap=compile(framework+"面组=围面(内退(底,1),柱列,上移(底,2.5))\nmain=柱列+(木板 铺 面组)");
@@ -73,19 +101,19 @@ assert.equal(compile(frame+"main=固定(框+木板(2,.1,1))").contacts.length,1)
 bad("main=木板 铺 圆(点(0,0),1)",/内部/);
 bad("main=木板 铺 苹果.顶面",/支撑/);
 const fence=compile(examples.开放围栏);
-assert.equal(G.matter.collect(fence.values.get("扶手")).length,3);
-assert.equal(fence.values.get("灯列").items.length,4);
-const garden=compile(examples.圆形花坛.replace("软木条","木板(厚=1)"));
-const flowers=garden.values.get("花列").items;
+assert.equal(G.matter.collect(fence.values.get("连接各个柱顶的木扶手")).length,3);
+assert.equal(fence.values.get("安装在每根立柱顶端的灯").items.length,4);
+const garden=compile(examples.圆形花坛.replace("软木条 沿","木板(厚=1) 沿"));
+const flowers=garden.values.get("沿花坛边缘均匀种下的花").items;
 assert.equal(flowers.length,12);
 near(flowers[0].parts[0].m[3],2);
 near(flowers[3].parts[0].m[11],2);
-assert.equal(garden.values.get("围边").parts.length,1);
+assert.equal(garden.values.get("围住花坛的软木条").parts.length,1);
 assert.equal(compile("圆形 = 圆(点(0,0),1).顶点","圆形").sketch.length,0);
 assert.equal(compile("main = 木板 沿 圆(点(0,0),0.1)").parts.length,1);
 const base=docs[3]+"\n墙 = 矩形(4, 3).内部\n";
-const win="窗列 = 木窗(1, 1) 贴 均布(墙, 每面=1, 底高=1)\n";
-const door="入口 = 木门(1, 2) 贴 墙.底边.中点\n";
+const win="窗列 = 制作十字窗棂的木窗(1, 1) 贴 均布(墙, 每面=1, 底高=1)\n";
+const door="入口 = 制作松绿色木门(1, 2) 贴 墙.底边.中点\n";
 const both="main = 入口 + 窗列";
 const run=(lines,output=both)=>compile(base+lines+output).values;
 const centers=v=>v.get("窗列").items.map(x=>x.center);
@@ -98,17 +126,17 @@ for(const main of [both,"main = 窗列 + 入口","main = 入口 + 入口 + 窗�
 }
 near(run(win+door,"main = 入口").get("入口").center,2);
 near(run(door,"main = 入口").get("入口").center,2);
-const func="装窗(面) = 木窗(1,1) 贴 均布(面, 每面=1, 底高=1)\n";
+const func="装窗(面) = 制作十字窗棂的木窗(1,1) 贴 均布(面, 每面=1, 底高=1)\n";
 near(run("窗列=装窗(墙)\n"+door+func).get("入口").center,1);
 near(run(func+door+"窗列=装窗(墙)\n").get("入口").center,2);
 near(compile(base+win+door+both,"入口").value.center,1);
 near(compile(base+win+door,"入口").value.center,2);
-near(run("忽略(参数)=苹果\n摆件=忽略(木窗() 贴 墙.底边.中点)\n"+door,"main=入口+摆件").get("入口").center,2);
-const cut="main = 木板 铺 (墙 - (入口 + 窗列).外轮廓.内部)";
+near(run("忽略(参数)=苹果\n摆件=忽略(制作十字窗棂的木窗() 贴 墙.底边.中点)\n"+door,"main=入口+摆件").get("入口").center,2);
+const cut="main = 木板 铺 (墙 - (入口 + 窗列).门窗在墙上的开孔轮廓.内部)";
 near(area(compile(base+win+door+cut)),9);
-near(area(compile(base+door+"main = 木板 铺 (墙 - 入口.外轮廓.内部)")),10);
+near(area(compile(base+door+"main = 木板 铺 (墙 - 入口.门窗在墙上的开孔轮廓.内部)")),10);
 const crowded=compile(base.replace("4, 3","2, 3")+win.replace("1, 1","0.9, 1").replace("每面=1","每面=4")+
-  "main = 木板 铺 (墙 - 窗列.外轮廓.内部)");
+  "main = 木板 铺 (墙 - 窗列.门窗在墙上的开孔轮廓.内部)");
 eq(centers(crowded.values),[.25,.75,1.25,1.75]);
 near(area(crowded),4);
 for(const x of crowded.values.get("窗列").items)near(x.width,.9);

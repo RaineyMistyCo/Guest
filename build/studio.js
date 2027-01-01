@@ -202,19 +202,25 @@
   $("library").onclick=()=>{
     $("heading").textContent="作品集";
     $("content").replaceChildren();
-    function choice(p,label){
-      const button=node("button",p.name);
-      node("small",label,button);
+    function choice(p,parent,label){
+      const button=node("button",p.name,parent);
+      if(label)node("small",label,button);
       button.onclick=()=>choose(p);
     }
     const list=saved();
     if(list.length){
       node("h3","保存在这台设备上");
-      for(const p of list)choice(p,p.version===G.version?"0.3":"v1");
+      for(const p of list)choice(p,$("content"),p.version===G.version?"0.3":"v1");
     }
-    node("h3","从示例开始");
-    for(const name of Object.keys(G.examples))choice(S.example(name),G.examples[name]?"查看源码":"＋");
+    for(const [heading,titles] of Object.entries(G.exampleSections)){
+      const section=node("section","");
+      node("h3",heading,section);
+      const grid=node("div","",section);
+      grid.className="examples";
+      for(const name of titles)choice(S.example(name),grid);
+    }
     const row=node("div","");row.className="row";
+    choice(S.example("空白作品"),row);
     node("button","导入文件",row).onclick=()=>{
       const file=document.createElement("input");file.type="file";file.accept=".json,.guest";
       file.onchange=async()=>{
@@ -231,6 +237,7 @@
       setTimeout(()=>URL.revokeObjectURL(a.href),1000);
     };
     dialog.showModal();
+    dialog.scrollTop=0;
   };
   const incoming=S.incoming(),initial=S.read("draft",null);
   open(incoming??(S.valid(initial)?initial:S.example("杏子小屋")));

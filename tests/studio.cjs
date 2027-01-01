@@ -33,16 +33,31 @@ const {chromium}=require("playwright");
     assert.equal(await source.inputValue(),examples["杏子小屋"]);
     assert(await page.evaluate(()=>!!document.querySelector("#view").getContext("webgl2")));
     await shot("guest03");
-    await page.selectOption("#entry","檐线");
+    await page.selectOption("#entry","连接四根柱顶的屋檐轮廓");
     await status("单独预览");
     assert.match(await page.textContent("#stats"),/草图/);
-    await page.selectOption("#entry","入口");
+    await page.selectOption("#entry","安装在前墙中央的木门");
     assert.match(await page.textContent("#stats"),/3 件/);
     await page.selectOption("#entry","main");
     await click("#library");
+    assert.deepEqual(await page.locator("#content section h3").allTextContents(),["建造作品","改动对照","几何试验"]);
+    assert.equal(await page.locator(".examples button").count(),Object.keys(examples).length-1);
+    await shot("gallery");
+    for(const name of ["风车","风车·六叶","吊桥","小船","椅子","螺旋楼梯","杏子小屋·展开围面","屋顶缺口"]){
+      await page.getByRole("button",{name,exact:true}).click();
+      assert.equal(await source.inputValue(),examples[name]);
+      assert(!await page.isDisabled("#place"));
+      if(name==="风车"||name==="吊桥")await shot(name);
+      if(name==="屋顶缺口"){
+        await status("第 3 项");
+        await source.fill(examples[name].replace("缺口沿前后方向的偏移量 = 2","缺口沿前后方向的偏移量 = 4"));
+        await status("已生成");
+      }
+      await click("#library");
+    }
     await page.getByRole("button",{name:/围面试验/}).click();
     assert.equal(await source.inputValue(),examples["围面试验"]);
-    assert.match(await source.inputValue(),/立柱组\[\+1\]/);
+    assert.match(await source.inputValue(),/按路径排列的全部立柱\[\+1\]/);
     assert.match(await page.textContent("#stats"),/14 件/);
     await shot("enclosure");
     await source.fill(examples["围面试验"].replace("边数=6","边数=8"));
@@ -92,6 +107,12 @@ const {chromium}=require("playwright");
     assert.deepEqual(await page.evaluate(()=>GuestLang.store.read("land",[]).map(s=>s.project.version)),["0.3",1]);
     await page.setViewportSize({width:390,height:844});
     await page.goto(build);await status("已生成");
+    await click("#library");
+    await shot("gallery-mobile");
+    await page.getByRole("button",{name:"风车",exact:true}).click();
+    await status("已生成");
+    await shot("windmill-mobile");
+    assert(await source.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await click("#library");
     await page.getByRole("button",{name:/圆形花坛/}).click();
     await status("已生成");

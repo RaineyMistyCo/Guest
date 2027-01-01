@@ -108,22 +108,23 @@ assert.equal(chunks.items[3].a[0],-1);
 
 load("construction");
 load("examples");
-const src=G.library.get("围面").source;
+const src=G.library.get("生成沿立柱依次围合的所有侧面").source;
+assert(fs.readFileSync(path.join(__dirname,"../GENERATIVE-DESIGN.md"),"utf8").replace(/\r/g,"").includes(src));
 assert(!G.ops.has("围面"));
 const home=G.examples.杏子小屋;
 const expected=G.compile(home);
 assert.equal(expected.parts.length,216);
 assert.equal(expected.contacts.length,813);
 const area=f=>Math.abs(G.geo.area(f.pts.map(p=>G.geo.uv(f,p))));
-near(expected.values.get("墙面").items.reduce((s,f)=>s+area(f),0),40.3125);
+near(expected.values.get("地板与屋顶之间的四面外墙").items.reduce((s,f)=>s+area(f),0),40.3125);
 for(const change of ["旋转(木板(4.5,.15,3.5),30)","镜像(木板(4.5,.15,3.5))"]){
   const r=G.compile(home.replace("木板(宽=4.5, 深=3.5, 厚=0.15)",change));
   assert.equal(r.contacts.length,813);
-  near(G.geo.dot(r.values.get("入口").host.n,r.values.get("地板").top?.v??r.values.get("柱脚").v),1);
+  near(G.geo.dot(r.values.get("安装在前墙中央的木门").host.n,r.values.get("小屋的整块地板").top?.v??r.values.get("四根立柱底端中心围成的区域").v),1);
 }
 for(const n of [3,4,5,6,7,8,12,16]){
   const project=G.examples.围面试验.replace("边数=6","边数="+n);
-  const out=G.compile(project),sides=out.values.get("侧面");
+  const out=G.compile(project),sides=out.values.get("扣除立柱后可安装玻璃的侧面");
   assert.equal(sides.items.length,n);
   assert.equal(out.warnings.length,0);
   for(const f of sides.items){
@@ -171,7 +172,8 @@ near(get("净.宽",outer),3);
 assert.equal(get("净.孔",outer).items.length,0);
 assert.equal(G.compile(outer+"main=木板 铺 净").parts.length,12);
 near(get("截面(木柱,平面(点(0,0),Z轴)).宽",""),.25);
-assert.equal(G.compile(home+"\n一跨()=苹果").parts.length,216);
+assert.equal(G.compile(home+"\n生成相邻两根立柱之间的填充区域()=苹果").parts.length,216);
+assert.equal(get("围面(立柱组=支,上界=上移(底,2),下界=底)",open).items.length,3);
 
 // The exact same source runs in an interpreter with an empty library.
 G.library.clear();
@@ -181,4 +183,5 @@ const inline=G.compile(home+"\n"+src);
 assert.equal(JSON.stringify(inline.parts),JSON.stringify(expected.parts));
 assert.equal(JSON.stringify(inline.contacts),JSON.stringify(expected.contacts));
 assert.equal(G.compile(G.examples.围面试验).parts.length,14);
+assert.equal(G.compile(G.examples["杏子小屋·展开围面"]).contacts.length,813);
 console.log("Guest relative positions, shared arguments, open spans and source-only enclosure passed");
