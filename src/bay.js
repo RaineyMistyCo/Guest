@@ -25,15 +25,17 @@
   function meadow(ground){
     let seed=281;
     const roll=()=>((seed=Math.imul(seed,1664525)+1013904223|0)>>>0)/4294967296;
-    const rings=["西岸","东岸"].map(k=>ground.values.get(k).pts);
+    const rings=T.shores.map(k=>ground.values.get(k).pts);
+    const decks=T.sites.filter(site=>site.deck);
+    const dock=T.sites.find(site=>site.key==="dock");
     const point=(x,z,y=0)=>"点("+[x,y,z].map(n=>+n.toFixed(3)).join(",")+")";
     const drifts=new Map();
     function add(key,p){
       if(!drifts.has(key))drifts.set(key,[]);
       drifts.get(key).push(p);
     }
-    for(let i=0;i<780;i++){
-      const x=roll()*47-23,z=roll()*28-14;
+    for(let i=0;i<940;i++){
+      const x=roll()*90-45,z=roll()*72-39;
       if(!rings.some(r=>contains(r,x,z)))continue;
       const tint=i%4?"芽绿":"苔草绿";
       add("柱{高=0.013,直径="+[0.11,0.15,0.24,0.32][i%4]+",颜色="+tint+"}",point(x,z,-.006));
@@ -42,10 +44,10 @@
       for(let i=0;i<ring.length;i++){
         const a=ring[i],b=ring[(i+1)%ring.length];
         const dx=b[0]-a[0],dz=b[2]-a[2],len=Math.hypot(dx,dz);
-        for(let j=0;j<6;j++){
-          const f=roll(),offset=j<2?-0.69*roll():roll()*.95;
+        for(let j=0;j<5;j++){
+          const f=roll(),offset=j<2?-0.85*roll():roll()*1.12;
           const x=a[0]+dx*f-dz/len*offset,z=a[2]+dz*f+dx/len*offset;
-          if((Math.abs(z-1)<1.12||Math.abs(z+4.35)<.95)&&x>1&&x<9||x>-3.3&&x<0&&z>10)continue;
+          if(decks.some(d=>onDeck(d,x,z,.92))||Math.abs(x-dock.x)<2.3&&z>dock.z-5)continue;
           if(j<2){
             add("石头{大小="+[0.45,0.71,1.12,1.61][Math.floor(roll()*4)]+"}",point(x,z,-.25));
           }else if(j===2){
@@ -64,8 +66,14 @@
   }
   const origin=(site,dx=0,dz=0)=>{
     const a=site.angle*Math.PI/180;
+    dx*=site.scale??1;dz*=site.scale??1;
     return {x:site.x+Math.cos(a)*dx+Math.sin(a)*dz,z:site.z+Math.cos(a)*dz-Math.sin(a)*dx};
   };
+  function onDeck(site,x,z,margin=0){
+    const a=site.angle*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+    const dx=x-site.x,dz=z-site.z;
+    return Math.abs(c*dx-s*dz)<=site.deck[0]/2+margin&&Math.abs(s*dx+c*dz)<=site.deck[2]/2+margin;
+  }
   function recipe(i,record){
     return record?.project??{name:T.doors[i].name,version:G.version,seed:617,source:T.cottage(i,record?.roof)};
   }
@@ -82,7 +90,7 @@
   }
   function assemble(plots=[]){
     const parts=[],actors=[],district=new Map(),coast=compile(T.coast);
-    const zones=["西岸","东岸"].map(name=>coast.values.get(name).pts);
+    const zones=T.shores.map(name=>coast.values.get(name).pts);
     const onLand=(x,z)=>zones.some(r=>contains(r,x,z));
     function place(site,model,extra=G.shift()){
       const {x,z,angle,scale=1,y=0,key}=site;
@@ -103,6 +111,17 @@
         const basis=G.multiply(G.multiply(G.shift(x,y,z),G.rotation(angle)),G.shift(...pivot.map(n=>n*scale)));
         actors.push({key,basis,local:G.transform(animated,G.geo.inverse(basis))});
       }
+      if(key==="hall"){
+        // The base of each authored hand supplies its own pivot and rest angle.
+        for(const [name,hand] of [["时针","hour"],["分针","minute"]]){
+          const source=model.values.get(name).parts[0].source;
+          const part=result.find(p=>p.source===source);
+          part.actor=hand;
+          const m=part.m,basis=G.multiply(G.shift(m[3],m[7],m[11]),G.rotation(angle));
+          const local=G.transform([part],G.geo.inverse(basis)),pose=local[0].m;
+          actors.push({key:hand,basis,local,rest:Math.atan2(pose[4],pose[0])});
+        }
+      }
       district.set(key,{...site,parts:result});
     }
     for(const site of T.sites)place(site,compile(site.source));
@@ -118,7 +137,7 @@
     return {parts,district,actors,onLand};
   }
   function animate(view,plan){
-    const groups=[],clean=[],motion=new Map();
+    const groups=[],clock=[],clean=[],motion=new Map();
     for(const actor of plan.actors){
       const parent=new THREE.Group();
       parent.matrixAutoUpdate=false;parent.matrix.copy(G.matrix(actor.basis));
@@ -127,9 +146,23 @@
       const group=clear.group;
       group.children.forEach(m=>m.castShadow=false);
       actor.local.forEach(p=>motion.set(p.id,{group,local:G.matrix(p.m)}));
-      groups.push({key:actor.key,group});
+      if(actor.rest!==undefined)clock.push({key:actor.key,rest:actor.rest,group});
+      else groups.push({key:actor.key,group});
       clean.push(()=>{clear();view.scene.remove(parent);});
     }
+    // The dial follows local time even when continuous motion is disabled.
+    let timer;
+    function syncClock(){
+      const now=new Date(),minutes=now.getHours()*60+now.getMinutes();
+      for(const {key,rest,group} of clock){
+        const period=key==="hour"?720:60;
+        group.rotation.z=-Math.PI*2*(minutes%period)/period-rest;
+      }
+      view.paint();
+      timer=setTimeout(syncClock,60000-now.getSeconds()*1000-now.getMilliseconds());
+    }
+    if(clock.length)syncClock();
+    clean.push(()=>clearTimeout(timer));
     // Only calculate animated pick transforms on a tap. The static scenery
     // and each actor keep the same ids when a parcel is redecorated.
     view.events.pickPose=part=>{
@@ -149,5 +182,5 @@
     };
     return ()=>{delete view.events.animate;delete view.events.pickPose;clean.forEach(fn=>fn());};
   }
-  Object.assign(T,{assemble,origin,recipe,fit,animate});
+  Object.assign(T,{assemble,origin,onDeck,recipe,fit,animate});
 })();

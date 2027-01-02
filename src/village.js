@@ -112,7 +112,8 @@
     view.events.reframe=frame;
     function focusDoor(i){
       const d=T.doors[i];
-      pointOfInterest={...T.origin(d,0,.45),angle:i===2?-13:d.angle+10,y:2.45,width:9.7,height:10.95,tilt:i===2||i===5?39:30};
+      pointOfInterest={...T.origin(d,0,.45),angle:d.angle+10,
+        y:2.45*d.scale,width:9.5*d.scale,height:10.64*d.scale,tilt:30};
       frame();
       postman.walk(T.origin(d,0,3.83));
     }
@@ -296,22 +297,25 @@
       revert();home=-1;
       const site=plan.district.get(part.root);
       const {center:[x,y,z],size:[w,h,d]}=G.bounds(site.key==="picnic"?[part]:site.parts);
-      showCard(site.name,label());
+      const island={hall:"钟声岛",stars:"星屿",lodge:"白帆岛",glasshouse:"晴雨岛"}[site.key];
+      showCard(site.name,island?label()+" · "+island:label());
       node(letter,"small","Guest "+G.version+" · "+site.parts.length+" 件零件");
       const gift=["boat","sail"].includes(site.key)?"dock":site.key;
       if(!visit&&T.gifts[gift]){
         action("看图纸",()=>blueprint(site));
         action("送"+T.gifts[gift].name,()=>directory(gift),true);
+      }else if(site.key==="hall"){
+        action("看图纸",()=>blueprint(site));
+        action("小镇门牌簿",()=>directory(),true);
       }else{
         action("回全景",leave);
         action("看图纸",()=>blueprint(site),true);
       }
-      const bridge=site.key==="bridge"||site.key==="footbridge";
-      pointOfInterest={x,y,z,angle:bridge?21:site.angle+12,width:Math.max(7,w+2,d+2),
+      const bridge=!!site.deck;
+      pointOfInterest={x,y,z,angle:site.angle+(bridge?21:12),width:Math.max(7,w+2,d+2),
         height:Math.max(8.4,h+4,w+3,d+3),tilt:bridge?32:28};
       frame();
-      if(site.key==="sail"||site.key==="boat")postman.walk({x:-1.6,z:17.4});
-      else postman.walk({x,z:z+(bridge?0:Math.min(2.82,d/2))});
+      postman.walk(T.entrance(plan,site)??{x,z:z+1.92});
     }
 
     $("directory").onclick=()=>directory();$("plans").onclick=blueprints;

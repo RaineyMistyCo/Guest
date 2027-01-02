@@ -38,16 +38,16 @@
     }
     function frame(){
       cancelAnimationFrame(flight);
-      yaw=(town?11:island?0:28)*rad;
-      pitch=(town?37:island?45:28)*rad;
+      yaw=(town?-6:island?0:28)*rad;
+      pitch=(town?40:island?45:28)*rad;
       zoom=1;
       const {size:[w,h,d],center}=G.bounds(parts);
       if(town){
-        target.set(0,1.05,0.65);
-        span=Math.max(27.5,53/aspect);
+        target.set(0,3.15,-5.93);
+        span=Math.max(65.1,98/aspect);
         if(aspect<.8){
-          yaw=34*rad;pitch=44*rad;
-          span=Math.max(39,22.3/aspect);target.set(-5.6,1.05,1);
+          yaw=-18*rad;pitch=44*rad;
+          span=Math.max(77,41.5/aspect);target.set(-1,1.5,-5);
         }
       }else if(island){
         target.set(0,.34,0);
@@ -57,7 +57,7 @@
         const visible=Math.max(3.1,(h*.91+(d*.9+w*.48)*.47)*1.08);
         span=Math.max(visible/usable,(w*.9+d*.48)*1.18/aspect);
       }
-      const range=town?32:island?18:Math.max(5,w,h,d)*1.2;
+      const range=town?65:island?18:Math.max(5,w,h,d)*1.2;
       Object.assign(sun.shadow.camera,{left:-range,right:range,top:range,bottom:-range,far:range*7});
       sun.shadow.camera.updateProjectionMatrix();
       sun.target.position.copy(target);
@@ -178,10 +178,13 @@
     const fingers=new Map();
     function changeZoom(factor){
       cancelAnimationFrame(flight);
-      zoom=Math.max(town ? Math.min(.62,span*aspect/54) : .24,Math.min(town?14:7,factor*zoom));project();
+      zoom=Math.max(town ? Math.min(.62,span*aspect/105) : .24,Math.min(town?21:7,factor*zoom));project();
     }
     canvas.addEventListener("wheel",e=>{
-      e.preventDefault();changeZoom(Math.exp(-e.deltaY*.0014));
+      e.preventDefault();
+      const anchor=town?ground(e):null;
+      changeZoom(Math.exp(-e.deltaY*.0014));
+      if(anchor){target.add(anchor.sub(ground(e)));project();}
     },{passive:false});
     canvas.addEventListener("contextmenu",e=>e.preventDefault());
     const distance=()=>{

@@ -28,7 +28,20 @@ const url=pathToFileURL(path.resolve(__dirname,"../index.html")).href;
     const host=await guest({width:1440,height:880});
     await host.goto(url);
     await host.waitForSelector("#settle");
-    await host.mouse.click(535,212);
+    // Keep an outlying island under the pointer while approaching it.
+    await host.mouse.move(267,685);
+    await host.mouse.wheel(0,-570);
+    await host.waitForTimeout(180);
+    await host.mouse.click(267,685);
+    await address(host,"白帆船屋");
+    await host.click("#leave");
+    for(const [x,y,name] of [[771,170,"潮汐会堂"],[1145,176,"北斗观星台"],
+      [267,685,"白帆船屋"],[1186,671,"晴雨温室"]]){
+      await host.mouse.click(x,y);
+      await address(host,name);
+      await host.click("#leave");
+    }
+    await host.mouse.click(503,373);
     await address(host,"杏花小径");
     await click(host,"住这里");
     await host.getByPlaceholder("住客昵称").fill("海风");
@@ -36,7 +49,7 @@ const url=pathToFileURL(path.resolve(__dirname,"../index.html")).href;
     await click(host,"松绿");await click(host,"菜园");await click(host,"入住");
     await address(host,"海风的家");
     assert.equal(await host.locator("#letter p").innerText(),"码头见！<b>花</b>");
-    await host.click("#leave");await host.mouse.click(333,205);
+    await host.click("#leave");await host.mouse.click(314,394);
     await click(host,"送小风车");await host.locator(".entry").first().click();
     await click(host,"保存");
     const saved=await book(host);
@@ -84,7 +97,7 @@ const url=pathToFileURL(path.resolve(__dirname,"../index.html")).href;
     await click(host,"上一街区");await host.locator(".entry").first().click();
     await address(host,"海风的家");await host.click("#leave");
     await host.click("summary");await host.click("#plans");
-    assert.equal(await host.locator(".group button").count(),33);
+    assert.equal(await host.locator(".group button").count(),42);
     await click(host,"潮间海岸");
     await host.waitForFunction(()=>window.GuestLang?.studio?.editor?.text.includes("西岸 = 轮廓"));
     assert.ok(!await host.isDisabled("#place"));
